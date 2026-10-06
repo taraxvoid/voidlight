@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "generatedAt": "2026-10-06T12:00:00.000Z",
+    "tiers": [
+        { "id": "tier0", "dayUsed": 0.04, "monthUsed": 0.11 },
+        { "id": "tier1", "dayUsed": 0.31, "monthUsed": 0.42 }
+    ],
+    "allowlistsInSync": true,
+    "creditLow": false,
+    "cards": {
+        "total": 3,
+        "merchantLocked": 3,
+        "capped": 3,
+        "capCoversGuardrails": true,
+        "declines30d": 0
+    }
+}

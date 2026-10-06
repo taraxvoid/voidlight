@@ -5,8 +5,9 @@ Fleet status on Cloudflare Workers: how my sites and pipelines are actually doin
 Failures are shown, not filtered. A red build that went green in 12 minutes is better evidence than a wall of green.
 
 ```
-GET /status.json          the latest snapshot (shape: src/schema.ts)
-GET /badge/<metric>       shields.io endpoint JSON
+GET  /status.json         the latest snapshot (shape: src/schema.ts)
+GET  /badge/<metric>      shields.io endpoint JSON
+POST /ingest/spend        signed agent-spend summary (disabled unless configured)
 ```
 
 Badges: `deploy-frequency`, `lead-time`, `change-failure-rate`, `time-to-restore`, `sha-pinned`, `uptime`.
@@ -37,12 +38,26 @@ Each repository names one workflow (`workflow`, default `ci.yml`) as its pipelin
 
 The definitions are pinned by unit tests in `test/`.
 
+## Agent spend
+
+`spend` in `/status.json` shows how coding-agent spend is contained, without dollar amounts:
+
+| Field | Meaning |
+| --- | --- |
+| `tiers[].dayUsed`, `monthUsed` | Spend as a share of each agent tier's OpenRouter key limit (daily) and guardrail limit (monthly) |
+| `allowlistsInSync` | Every guardrail's model allowlist matches the agent configs (rookery `spend.py plan` reports no changes) |
+| `creditLow` | Prepaid credit is under the warning threshold; the balance itself is never sent |
+| `cards` | Vendor virtual cards: how many are merchant-locked and capped, whether card caps cover the guardrail total, declines in 30 days; `null` until card data is published |
+| `stale` | The summary is over 48 hours old |
+
+voidlight never holds the OpenRouter management key or card credentials. rookery's `spend.py publish` computes the summary where those live and POSTs it here, signed with HMAC-SHA256 over `timestamp.body` (`X-Voidlight-Timestamp`, ms since epoch, and `X-Voidlight-Signature: sha256=<hex>`). Requests more than 5 minutes off are refused, so captured requests can't be replayed. The body is re-validated against an exact schema (`src/spend.ts`): an extra field, an amount, a key name or card detail is rejected with 422, not stored. Enable with `bunx wrangler secret put SPEND_INGEST_SECRET`; without it the endpoint is a 404.
+
 ## Privacy and security
 
 - **Private repositories are aggregate only.** They are listed in the `PRIVATE_REPOS` secret, not in `wrangler.jsonc`. They add to the totals and to `privateCount`; their names, branches, commit messages and SHAs never reach the output, warnings included. Only `PUBLIC_REPOS` are named.
 - **Read-only credential.** `GITHUB_TOKEN` is a fine-grained PAT or GitHub App token with read-only Actions, Metadata, Contents, Pull requests and Code scanning alerts. No write scopes.
 - **No SSRF surface.** Uptime targets and repositories come only from config (https only, names validated). No request parameter reaches GitHub or a probe; the public endpoints only read KV.
-- **Cached, read-only endpoints.** `GET`/`HEAD` only, `Cache-Control: max-age=300`.
+- **Cached, read-only endpoints.** `GET`/`HEAD` only, `Cache-Control: max-age=300`. The one write path, `/ingest/spend`, needs the shared secret and only accepts the fixed, amount-free schema above.
 
 ## How it runs
 
@@ -65,7 +80,7 @@ Production, once:
 
 1. `bunx wrangler login`, then `bun run deploy`. KV and D1 are provisioned on that first deploy.
 2. `bun run db:migrate:prod`.
-3. `bunx wrangler secret put GITHUB_TOKEN`, and `bunx wrangler secret put PRIVATE_REPOS` with JSON like `[{"repo":"owner/name","workflow":"ci.yml"}]`.
+3. `bunx wrangler secret put GITHUB_TOKEN`, optionally `SPEND_INGEST_SECRET` (same value as rookery's `voidlight-ingest` keychain entry), and `bunx wrangler secret put PRIVATE_REPOS` with JSON like `[{"repo":"owner/name","workflow":"ci.yml"}]`.
 4. GitHub: secret `CLOUDFLARE_API_TOKEN`, variable `CLOUDFLARE_ACCOUNT_ID`, environment `prod`. After that, CI deploys `main` and applies migrations first.
 
 ## Later (not Phase 1)

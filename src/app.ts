@@ -6,6 +6,14 @@ import { badge, badgeNames } from './badges'
 import { collect, writeRollup } from './collect'
 import { type Env, loadConfig } from './config'
 import type { StatusSnapshot } from './schema'
+import {
+    MAX_BODY,
+    parseSpend,
+    SPEND_KEY,
+    type SpendSection,
+    verify,
+    view,
+} from './spend'
 import { recordProbes, uptimeSummary } from './uptime'
 
 export const LATEST = 'status:latest'
@@ -22,11 +30,46 @@ const json = (body: unknown, status = 200) =>
 
 const latest = (env: Env) => env.STATUS.get<StatusSnapshot>(LATEST, 'json')
 
-export const handle = async (request: Request, env: Env) => {
+/**
+ * POST /ingest/spend: the only write endpoint. Disabled (404) unless
+ * SPEND_INGEST_SECRET is set; signed and timestamped; body re-validated.
+ */
+const ingestSpend = async (request: Request, env: Env, now: number) => {
+    const secret = env.SPEND_INGEST_SECRET
+    if (!secret) return json({ error: 'not found' }, 404)
+    const length = Number(request.headers.get('content-length') ?? '0')
+    if (length > MAX_BODY) return json({ error: 'too large' }, 413)
+    const body = await request.text()
+    if (body.length > MAX_BODY) return json({ error: 'too large' }, 413)
+    const ok = await verify(
+        secret,
+        request.headers.get('x-voidlight-timestamp'),
+        request.headers.get('x-voidlight-signature'),
+        body,
+        now,
+    )
+    if (!ok) return json({ error: 'unauthorized' }, 401)
+    let parsed: SpendSection | null = null
+    try {
+        parsed = parseSpend(JSON.parse(body))
+    } catch {
+        parsed = null
+    }
+    if (!parsed) return json({ error: 'invalid' }, 422)
+    await env.STATUS.put(SPEND_KEY, JSON.stringify(parsed))
+    return new Response(null, { status: 204 })
+}
+
+export const handle = async (request: Request, env: Env, now = Date.now()) => {
+    const { pathname } = new URL(request.url)
+    if (pathname === '/ingest/spend') {
+        return request.method === 'POST'
+            ? ingestSpend(request, env, now)
+            : new Response(null, { status: 405, headers: { Allow: 'POST' } })
+    }
     if (request.method !== 'GET' && request.method !== 'HEAD') {
         return new Response(null, { status: 405, headers: { Allow: 'GET' } })
     }
-    const { pathname } = new URL(request.url)
 
     if (pathname === '/') {
         return json({
@@ -37,9 +80,12 @@ export const handle = async (request: Request, env: Env) => {
     }
 
     if (pathname === '/status.json') {
-        const snapshot = await latest(env)
+        const [snapshot, spend] = await Promise.all([
+            latest(env),
+            env.STATUS.get<SpendSection>(SPEND_KEY, 'json'),
+        ])
         return snapshot
-            ? json(snapshot)
+            ? json({ ...snapshot, spend: spend ? view(spend, now) : null })
             : json({ error: 'no snapshot yet' }, 503)
     }
 

@@ -19,7 +19,7 @@ describe('handler', () => {
         const res = await get('/status.json', env({ version: 1 }))
         expect(res.status).toBe(200)
         expect(res.headers.get('cache-control')).toContain('max-age')
-        expect(await res.json<unknown>()).toEqual({ version: 1 })
+        expect(await res.json<unknown>()).toEqual({ version: 1, spend: null })
         expect((await get('/status.json', env({}), 'POST')).status).toBe(405)
     })
     test('unknown badge is 404, pending before data', async () => {

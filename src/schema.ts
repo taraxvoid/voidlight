@@ -6,6 +6,7 @@
  * Durations are seconds. Rates are 0..1. `null` means "no data in the
  * window", never zero.
  */
+import type { SpendView } from './spend'
 
 export interface Distribution {
     median: number | null
@@ -70,4 +71,9 @@ export interface StatusSnapshot {
     uptime: UptimeTarget[]
     /** Generic problems collecting data. Never names a private repository. */
     warnings: string[]
+    /**
+     * Agent spend containment (src/spend.ts), merged in when served; null
+     * until rookery's `spend.py publish` has pushed one.
+     */
+    spend?: SpendView | null
 }

@@ -27,6 +27,8 @@ export interface Env {
     /** Secret, JSON. Private repositories, reported only as aggregates. */
     PRIVATE_REPOS?: string
     UPTIME_TARGETS: UptimeConfig[] | string
+    /** Secret. Shared HMAC key for POST /ingest/spend; unset disables it. */
+    SPEND_INGEST_SECRET?: string
 }
 
 const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
