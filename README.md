@@ -1,2 +1,75 @@
 # voidlight
-logging/viz suite
+
+Fleet status on Cloudflare Workers: how my sites and pipelines are actually doing. Delivery metrics in DORA terms, supply-chain hygiene, and uptime, served as one JSON document and a few shields.io badges.
+
+Failures are shown, not filtered. A red build that went green in 12 minutes is better evidence than a wall of green.
+
+```
+GET /status.json          the latest snapshot (shape: src/schema.ts)
+GET /badge/<metric>       shields.io endpoint JSON
+```
+
+Badges: `deploy-frequency`, `lead-time`, `change-failure-rate`, `time-to-restore`, `sha-pinned`, `uptime`.
+
+```md
+![change failure rate](https://img.shields.io/endpoint?url=https://status.taraxvoid.com/badge/change-failure-rate)
+```
+
+Consumers: the [taraxvoid.com](https://taraxvoid.com/status) status page, the profile README and the voidflow README.
+
+## Metrics
+
+All delivery and supply-chain metrics cover a rolling window (`WINDOW_DAYS`, default 30). Durations are seconds in the JSON. `null` means "no data", never zero.
+
+Each repository names one workflow (`workflow`, default `ci.yml`) as its pipeline: the one that validates and deploys. Only completed runs with a `success`, `failure`, `timed_out` or `startup_failure` conclusion count. `cancelled`, `skipped`, `neutral` and `action_required` say nothing about whether a change was good, so they count neither way.
+
+| Metric | DORA | Definition |
+| --- | --- | --- |
+| Deploys, deploys/week | Deployment frequency | Green pipeline runs for pushes to the default branch. For a site that is a production deploy; for a library such as voidflow it is a change landing on `main` through the full pipeline. |
+| Lead time (p50, p90) | Lead time for changes | Pull request opened → its deploy run finished green. Direct pushes have no PR and are left out. DORA's definition starts at the commit; PR-opened is the closest point the API gives reliably, and it is the slower of the two. |
+| Change failure rate | Change failure rate | Failed default-branch pipeline runs ÷ all counted default-branch runs. This is the pipeline's view: a change that broke the build or the deploy. Production incidents with no red run are not captured yet (no incident source in Phase 1). |
+| Time to restore (p50, p90) | Failed deployment recovery time | First failing default-branch run finished → next passing run finished. A streak still red at collection time is reported as `currentlyRed`, not as a duration, so it can't flatter the median. |
+| CI duration (p50, p90) | | Wall-clock time of every counted pipeline run on any branch, start to finish. |
+| Renovate merged, time open | | Renovate PRs merged in the window, and how long each was open. |
+| SHA-pinned refs | | Third-party `uses:` refs in `.github/workflows` and `.github/actions` pinned to a full 40-character commit SHA. Local actions and `docker://` images are not counted. |
+| zizmor, gitleaks findings | | Open code-scanning alerts from each tool. `null` until the pipeline uploads SARIF for that tool (today both run as blocking gates, so a green `main` means zero). |
+| Uptime (24h, 30d) | | Share of 5-minute probes answered below HTTP 400. Redirects are recorded, never followed. |
+
+The definitions are pinned by unit tests in `test/`.
+
+## Privacy and security
+
+- **Private repositories are aggregate only.** They are listed in the `PRIVATE_REPOS` secret, not in `wrangler.jsonc`. They add to the totals and to `privateCount`; their names, branches, commit messages and SHAs never reach the output, warnings included. Only `PUBLIC_REPOS` are named.
+- **Read-only credential.** `GITHUB_TOKEN` is a fine-grained PAT or GitHub App token with read-only Actions, Metadata, Contents, Pull requests and Code scanning alerts. No write scopes.
+- **No SSRF surface.** Uptime targets and repositories come only from config (https only, names validated). No request parameter reaches GitHub or a probe; the public endpoints only read KV.
+- **Cached, read-only endpoints.** `GET`/`HEAD` only, `Cache-Control: max-age=300`.
+
+## How it runs
+
+- Cron `7 * * * *`: collect from GitHub, write the snapshot to KV (`status:latest`) and today's rollup to D1 (`daily`).
+- Cron `*/5 * * * *`: probe every target, store the result in D1 (`uptime_checks`, kept 35 days), refresh the snapshot's uptime section.
+- Lead time needs one API call per deployed commit; results are cached in D1 (`pr_opened`), at most 60 new lookups per hour.
+
+## Setup
+
+```fish
+bun install
+bun test                    # metric definitions
+bun run dev                 # wrangler dev --test-scheduled
+curl "localhost:8787/__scheduled?cron=7+*+*+*+*"
+```
+
+Without `GITHUB_TOKEN` the collector runs unauthenticated (public repositories only, 60 requests/hour), which is enough for local work.
+
+Production, once:
+
+1. `bunx wrangler login`, then `bun run deploy`. KV and D1 are provisioned on that first deploy.
+2. `bun run db:migrate:prod`.
+3. `bunx wrangler secret put GITHUB_TOKEN`, and `bunx wrangler secret put PRIVATE_REPOS` with JSON like `[{"repo":"owner/name","workflow":"ci.yml"}]`.
+4. GitHub: secret `CLOUDFLARE_API_TOKEN`, variable `CLOUDFLARE_ACCOUNT_ID`, environment `prod`. After that, CI deploys `main` and applies migrations first.
+
+## Later (not Phase 1)
+
+- Production incident source (uptime-correlated) for a change failure rate that sees past the pipeline.
+- SARIF upload of zizmor and gitleaks results in voidflow, so findings are counted rather than gated.
+- Workers Logs / Tail Workers error tracking, alerting, per-site monthly reports.

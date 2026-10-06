@@ -1,0 +1,44 @@
+{
+    "$schema": "node_modules/wrangler/config-schema.json",
+    "name": "voidlight",
+    "main": "src/index.ts",
+    "compatibility_date": "2026-09-01",
+    "observability": { "enabled": true },
+    // KV and D1 are provisioned on first deploy (no ids needed). Apply
+    // migrations with `bun run db:migrate:prod` after that first deploy.
+    "kv_namespaces": [{ "binding": "STATUS" }],
+    "d1_databases": [
+        {
+            "binding": "DB",
+            "database_name": "voidlight",
+            "migrations_dir": "migrations"
+        }
+    ],
+    "triggers": {
+        // Hourly GitHub collection (off the hour, to stay off the uptime tick
+        // and shared :00 load), and uptime probes. UPTIME_CRON in
+        // src/index.ts must match the second entry.
+        "crons": ["7 * * * *", "*/5 * * * *"]
+    },
+    "routes": [{ "pattern": "status.taraxvoid.com", "custom_domain": true }],
+    "vars": {
+        "WINDOW_DAYS": "30",
+        // Named in /status.json. Private repositories go in the
+        // PRIVATE_REPOS secret (same shape) and are only ever aggregated.
+        "PUBLIC_REPOS": [
+            { "repo": "taraxvoid/voidflow", "workflow": "ci.yml" },
+            { "repo": "taraxvoid/queeromaha", "workflow": "ci.yml" },
+            { "repo": "taraxvoid/synthomaha", "workflow": "ci.yml" },
+            { "repo": "taraxvoid/soundry", "workflow": "ci.yml" }
+        ],
+        // Static on purpose: no request can add a target (no SSRF surface).
+        "UPTIME_TARGETS": [
+            { "name": "taraxvoid.com", "url": "https://taraxvoid.com/" },
+            { "name": "taraxvoid.net", "url": "https://taraxvoid.net/" },
+            { "name": "ravenflight.io", "url": "https://ravenflight.io/" },
+            { "name": "queeromaha.net", "url": "https://queeromaha.net/" },
+            { "name": "synthomaha.net", "url": "https://synthomaha.net/" },
+            { "name": "soundryomaha.net", "url": "https://soundryomaha.net/" }
+        ]
+    }
+}
