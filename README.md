@@ -81,10 +81,11 @@ Production, once:
 1. `bunx wrangler login`, then `bun run deploy`. KV and D1 are provisioned on that first deploy.
 2. `bun run db:migrate:prod`.
 3. `bunx wrangler secret put GITHUB_TOKEN`, optionally `SPEND_INGEST_SECRET` (same value as rookery's `voidlight-ingest` keychain entry), and `bunx wrangler secret put PRIVATE_REPOS` with JSON like `[{"repo":"owner/name","workflow":"ci.yml"}]`.
-4. GitHub: secret `CLOUDFLARE_API_TOKEN`, variable `CLOUDFLARE_ACCOUNT_ID`, environment `prod`. After that, CI deploys `main` and applies migrations first.
+4. Observability: create the `grafana-traces` and `grafana-logs` destinations in Cloudflare (Observability → Destinations) before the first deploy; `wrangler.jsonc` exports traces and logs there over OTLP. Set `persist: false` once data shows in Grafana.
+5. GitHub: secret `CLOUDFLARE_API_TOKEN`, variable `CLOUDFLARE_ACCOUNT_ID`, environment `prod`. After that, CI deploys `main` and applies migrations first.
 
 ## Later (not Phase 1)
 
 - Production incident source (uptime-correlated) for a change failure rate that sees past the pipeline.
 - SARIF upload of zizmor and gitleaks results in voidflow, so findings are counted rather than gated.
-- Workers Logs / Tail Workers error tracking, alerting, per-site monthly reports.
+- Alerting and per-site monthly reports. (Logs and traces already go to Grafana Cloud over OTLP; Sentry can join as another destination.)

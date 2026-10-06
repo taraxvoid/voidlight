@@ -3,7 +3,16 @@
     "name": "voidlight",
     "main": "src/index.ts",
     "compatibility_date": "2026-09-01",
-    "observability": { "enabled": true },
+    // OTLP export to Grafana Cloud (destinations created once in the Cloudflare
+    // dashboard: Observability > Destinations). Create them before deploying this.
+    // persist stays true until data shows up in Grafana; then set false so logs
+    // aren't also billed as Cloudflare Observability storage (from 2026-12-01).
+    // Sentry slots in later as one more name in each destinations list.
+    "observability": {
+        "enabled": true,
+        "traces": { "enabled": true, "head_sampling_rate": 1, "destinations": ["grafana-traces"] },
+        "logs": { "enabled": true, "head_sampling_rate": 1, "destinations": ["grafana-logs"] }
+    },
     // KV and D1 are provisioned on first deploy (no ids needed). Apply
     // migrations with `bun run db:migrate:prod` after that first deploy.
     "kv_namespaces": [{ "binding": "STATUS" }],
