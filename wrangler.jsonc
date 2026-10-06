@@ -10,8 +10,16 @@
     // Sentry slots in later as one more name in each destinations list.
     "observability": {
         "enabled": true,
-        "traces": { "enabled": true, "head_sampling_rate": 1, "destinations": ["grafana-traces"] },
-        "logs": { "enabled": true, "head_sampling_rate": 1, "destinations": ["grafana-logs"] }
+        "traces": {
+            "enabled": true,
+            "head_sampling_rate": 1,
+            "destinations": ["grafana-traces"]
+        },
+        "logs": {
+            "enabled": true,
+            "head_sampling_rate": 1,
+            "destinations": ["grafana-logs"]
+        }
     },
     // KV and D1 are provisioned on first deploy (no ids needed). Apply
     // migrations with `bun run db:migrate:prod` after that first deploy.
