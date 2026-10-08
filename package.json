@@ -1,0 +1,25 @@
+{
+    "name": "voidlight",
+    "version": "0.1.0",
+    "description": "Fleet status: delivery (DORA), supply-chain and uptime metrics on Cloudflare Workers",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "dev": "wrangler dev --test-scheduled",
+        "deploy": "wrangler deploy",
+        "check": "tsc --noEmit",
+        "lint": "biome check .",
+        "format": "biome check --write .",
+        "test": "bun test",
+        "db:migrate:local": "wrangler d1 migrations apply voidlight --local",
+        "db:migrate:prod": "wrangler d1 migrations apply voidlight --remote",
+        "test:push": "bun run lint && bun run check && bun test"
+    },
+    "devDependencies": {
+        "@biomejs/biome": "2.5.15",
+        "@cloudflare/workers-types": "^5.20261006.1",
+        "@types/bun": "^1.4.2",
+        "typescript": "^5.9.3",
+        "wrangler": "^4.147.0"
+    }
+}
