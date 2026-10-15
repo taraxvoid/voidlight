@@ -41,12 +41,12 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner --verbose .
 
-      - name: actionlint
+      - name: jactionlint
         run: |
-          gh release download --repo rhysd/actionlint --pattern '*_linux_amd64.tar.gz' v1.7.12 --dir "$RUNNER_TEMP"
-          gh attestation verify -R rhysd/actionlint "$RUNNER_TEMP/actionlint_1.7.12_linux_amd64.tar.gz"
-          tar xf "$RUNNER_TEMP"/actionlint_1.7.12_linux_amd64.tar.gz -C "$RUNNER_TEMP"
-          "$RUNNER_TEMP/actionlint" -color
+          gh release download --repo jdx/jactionlint --pattern '*_linux_amd64.tar.gz' v2.1.0 --dir "$RUNNER_TEMP"
+          gh attestation verify -R jdx/jactionlint "$RUNNER_TEMP/jactionlint_2.1.0_linux_amd64.tar.gz"
+          tar xf "$RUNNER_TEMP"/jactionlint_2.1.0_linux_amd64.tar.gz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/jactionlint" --color
         env:
           GH_TOKEN: ${{ github.token }}
 
