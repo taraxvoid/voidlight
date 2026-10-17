@@ -17,6 +17,13 @@ import {
 import type { PublicRepo, StatusSnapshot } from './schema'
 import { pinnedRefs, renovateTimesOpen } from './supply-chain'
 import { uptimeSummary } from './uptime'
+import {
+    adoption,
+    type ConsumerRaw,
+    packageVersion,
+    VOIDFLOW_REPO,
+    workflowVersions,
+} from './voidflow'
 
 const DAY = 86_400_000
 /** Uncached PR lookups per collection, to stay well inside API limits. */
@@ -28,6 +35,19 @@ interface RepoResult {
     pinned: { pinned: number; total: number }
     zizmor: number | null
     gitleaks: number | null
+    voidflow: ConsumerRaw | null
+}
+
+/** Per-repo state the alert rules need; private names stay internal. */
+export interface RepoSignalRaw {
+    repo: string
+    public: boolean
+    red: boolean
+}
+
+export interface Collected {
+    snapshot: StatusSnapshot
+    repoSignals: RepoSignalRaw[]
 }
 
 const cachedPrOpened = async (
@@ -85,11 +105,23 @@ const collectRepo = async (
     }
 
     const pinned = { pinned: 0, total: 0 }
-    for (const text of await gh.workflowFiles(repo.repo)) {
+    const yamls = await gh.workflowFiles(repo.repo)
+    for (const text of yamls) {
         const counts = pinnedRefs(text)
         pinned.pinned += counts.pinned
         pinned.total += counts.total
     }
+    // voidflow does not consume itself.
+    const voidflow =
+        repo.repo === VOIDFLOW_REPO
+            ? null
+            : {
+                  name: repo.public ? repo.repo : null,
+                  workflows: workflowVersions(yamls),
+                  package: packageVersion(
+                      await gh.fileText(repo.repo, 'package.json'),
+                  ),
+              }
 
     return {
         raw: deliveryRaw(inWindow, branch, leadTimes),
@@ -100,6 +132,7 @@ const collectRepo = async (
         pinned,
         zizmor: await gh.openAlerts(repo.repo, 'zizmor'),
         gitleaks: await gh.openAlerts(repo.repo, 'gitleaks'),
+        voidflow,
     }
 }
 
@@ -112,13 +145,14 @@ export const collect = async (
     env: { DB: D1Database; GITHUB_TOKEN: string },
     config: Config,
     now: number,
-): Promise<StatusSnapshot> => {
+): Promise<Collected> => {
     const gh = new GitHub(env.GITHUB_TOKEN)
     const windowStart = now - config.windowDays * DAY
     const budget = { left: LEAD_TIME_LOOKUPS, skipped: 0 }
     const results: RepoResult[] = []
     const publicRepos: PublicRepo[] = []
     const warnings: string[] = []
+    const repoSignals: RepoSignalRaw[] = []
     let privateFailures = 0
 
     for (const repo of config.repos) {
@@ -131,6 +165,11 @@ export const collect = async (
                 budget,
             )
             results.push(result)
+            repoSignals.push({
+                repo: repo.repo,
+                public: repo.public,
+                red: result.raw.red,
+            })
             if (repo.public) {
                 publicRepos.push({
                     name: repo.repo,
@@ -171,7 +210,16 @@ export const collect = async (
     )
     const renovate = results.flatMap((r) => r.renovate)
 
-    return {
+    let latest: string | null = null
+    try {
+        const tag = await gh.latestRelease(VOIDFLOW_REPO)
+        latest = tag?.replace(/^v/, '') ?? null
+    } catch (error) {
+        warnings.push('The latest voidflow release could not be read')
+        console.error('voidflow release', error)
+    }
+
+    const snapshot: StatusSnapshot = {
         version: 1,
         generatedAt: new Date(now).toISOString(),
         windowDays: config.windowDays,
@@ -199,8 +247,13 @@ export const collect = async (
             },
         },
         uptime: await uptimeSummary(env.DB, config.targets, now),
+        voidflow: adoption(
+            results.flatMap((r) => (r.voidflow ? [r.voidflow] : [])),
+            latest,
+        ),
         warnings,
     }
+    return { snapshot, repoSignals }
 }
 
 /** Headline numbers for today's rollup row. */
