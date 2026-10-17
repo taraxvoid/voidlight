@@ -52,7 +52,12 @@ describe('formatDuration', () => {
         const b = badge(
             'voidflow',
             snapshot({
-                voidflow: { latest: '0.13.1', consumers: 8, current: 6, repos: [] },
+                voidflow: {
+                    latest: '0.13.1',
+                    consumers: 8,
+                    current: 6,
+                    repos: [],
+                },
             }),
         )
         expect(b?.message).toBe('v0.13.1 · 6/8 current')

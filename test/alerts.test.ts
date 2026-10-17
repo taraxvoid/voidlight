@@ -33,9 +33,7 @@ describe('uptimeAlerts', () => {
 
 describe('deliveryAlerts: repos', () => {
     test('alerts on red and on recovery, not while steady', () => {
-        const repo = (red: boolean) => [
-            { key: 'o/pub', public: true, red },
-        ]
+        const repo = (red: boolean) => [{ key: 'o/pub', public: true, red }]
         const a = deliveryAlerts(emptyDelivery(), repo(true), null)
         expect(a.alerts.map((x) => x.title)).toEqual([
             'o/pub: default branch is red',
@@ -70,9 +68,11 @@ describe('deliveryAlerts: domain expiry', () => {
         let state = emptyDelivery()
         const titles: string[] = []
         for (const d of days) {
-            const r = deliveryAlerts(state, [], [
-                { key: 'a.com', public: isPublic, daysLeft: d },
-            ])
+            const r = deliveryAlerts(
+                state,
+                [],
+                [{ key: 'a.com', public: isPublic, daysLeft: d }],
+            )
             titles.push(...r.alerts.map((a) => a.title))
             state = r.state
         }
@@ -97,9 +97,11 @@ describe('deliveryAlerts: domain expiry', () => {
         expect(run([5], false)).toEqual(['A private domain expires in 5 days'])
     })
     test('unchecked domains (null) leave expiry state alone', () => {
-        const first = deliveryAlerts(emptyDelivery(), [], [
-            { key: 'a.com', public: true, daysLeft: 10 },
-        ])
+        const first = deliveryAlerts(
+            emptyDelivery(),
+            [],
+            [{ key: 'a.com', public: true, daysLeft: 10 }],
+        )
         const skipped = deliveryAlerts(first.state, [], null)
         expect(skipped.state.expiry).toEqual({ 'a.com': 14 })
     })

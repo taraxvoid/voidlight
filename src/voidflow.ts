@@ -9,7 +9,8 @@ export const VOIDFLOW_REPO = 'taraxvoid/voidflow'
 const SEMVER = /^v?(\d+\.\d+\.\d+)$/
 // `uses: taraxvoid/voidflow/<path>@<ref> # vX.Y.Z`. The ref is a full SHA
 // (version in the comment) or, against house rules, a tag.
-const USES = /taraxvoid\/voidflow\/[^@\s]+@([^\s#]+)(?:\s*#\s*(v?\d+\.\d+\.\d+))?/g
+const USES =
+    /taraxvoid\/voidflow\/[^@\s]+@([^\s#]+)(?:\s*#\s*(v?\d+\.\d+\.\d+))?/g
 const PACKAGES = ['@taraxvoid/voidflow', 'voidflow']
 
 export const compareVersions = (a: string, b: string) => {

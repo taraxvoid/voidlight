@@ -141,7 +141,12 @@ export const deliveryAlerts = (
             alerts.push({
                 title: `${name} expires in ${d.daysLeft} ${d.daysLeft === 1 ? 'day' : 'days'}`,
                 body: 'Renew the registration (or confirm auto-renew is on).',
-                priority: d.daysLeft <= 1 ? 'urgent' : d.daysLeft <= 7 ? 'high' : 'default',
+                priority:
+                    d.daysLeft <= 1
+                        ? 'urgent'
+                        : d.daysLeft <= 7
+                          ? 'high'
+                          : 'default',
                 tags: ['hourglass'],
             })
         }
