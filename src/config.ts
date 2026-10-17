@@ -17,6 +17,12 @@ export interface UptimeConfig {
     url: string
 }
 
+export interface DomainConfig {
+    name: string
+    /** Named in output only when true. */
+    public: boolean
+}
+
 export interface Env {
     STATUS: KVNamespace
     DB: D1Database
@@ -29,6 +35,14 @@ export interface Env {
     UPTIME_TARGETS: UptimeConfig[] | string
     /** Secret. Shared HMAC key for POST /ingest/spend; unset disables it. */
     SPEND_INGEST_SECRET?: string
+    /** Registrable domains whose expiry is named in /status.json. */
+    DOMAINS?: string[] | string
+    /** Secret, JSON array. Domains reported only as a count and soonest expiry. */
+    PRIVATE_DOMAINS?: string
+    /** Secret. ntfy topic URL (https); unset disables alerts. */
+    NTFY_URL?: string
+    /** Secret. ntfy access token for a protected topic. */
+    NTFY_TOKEN?: string
 }
 
 const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
@@ -57,6 +71,19 @@ const targets = (value: unknown): UptimeConfig[] => {
     })
 }
 
+// A registrable name, lowercase: labels of letters, digits and inner hyphens.
+const DOMAIN =
+    /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
+
+const domains = (value: unknown, isPublic: boolean): DomainConfig[] => {
+    if (!Array.isArray(value)) throw new Error('domains must be an array')
+    return value.map((d) => {
+        const name = String(d ?? '').toLowerCase()
+        if (!DOMAIN.test(name)) throw new Error('invalid domain')
+        return { name, public: isPublic }
+    })
+}
+
 export const loadConfig = (env: Env) => {
     const windowDays = Number.parseInt(env.WINDOW_DAYS, 10)
     return {
@@ -66,6 +93,10 @@ export const loadConfig = (env: Env) => {
             ...repos(json(env.PRIVATE_REPOS), false),
         ],
         targets: targets(json(env.UPTIME_TARGETS)),
+        domains: [
+            ...domains(json(env.DOMAINS), true),
+            ...domains(json(env.PRIVATE_DOMAINS), false),
+        ],
     }
 }
 

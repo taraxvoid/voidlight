@@ -2,9 +2,21 @@
  * Request handling and cron jobs. Kept out of src/index.ts because the Worker
  * entry module may only export handlers.
  */
+import {
+    DELIVERY_STATE,
+    type DeliveryState,
+    deliveryAlerts,
+    emptyDelivery,
+    emptyUptime,
+    UPTIME_STATE,
+    type UptimeState,
+    uptimeAlerts,
+} from './alerts'
 import { badge, badgeNames } from './badges'
 import { collect, writeRollup } from './collect'
 import { type Env, loadConfig } from './config'
+import { daysLeft, domainsSection, refreshDomains } from './domains'
+import { send } from './ntfy'
 import type { StatusSnapshot } from './schema'
 import {
     MAX_BODY,
@@ -106,9 +118,26 @@ export const handle = async (request: Request, env: Env, now = Date.now()) => {
     return json({ error: 'not found' }, 404)
 }
 
+// Each cron owns one alert-state key, so the two never overwrite each other.
+const state = async <T>(env: Env, key: string, empty: () => T) =>
+    (await env.STATUS.get<T>(key, 'json')) ?? empty()
+
 export const refreshUptime = async (env: Env, now: number) => {
     const config = loadConfig(env)
-    await recordProbes(env.DB, config.targets, now)
+    const probes = await recordProbes(env.DB, config.targets, now)
+
+    const { alerts, state: next } = uptimeAlerts(
+        await state<UptimeState>(env, UPTIME_STATE, emptyUptime),
+        config.targets.map((t, i) => ({
+            name: t.name,
+            url: t.url,
+            ok: probes[i]?.ok ?? false,
+            status: probes[i]?.status ?? null,
+        })),
+    )
+    await env.STATUS.put(UPTIME_STATE, JSON.stringify(next))
+    await send(env, alerts)
+
     const snapshot = await latest(env)
     if (!snapshot) return
     snapshot.uptime = await uptimeSummary(env.DB, config.targets, now)
@@ -116,7 +145,32 @@ export const refreshUptime = async (env: Env, now: number) => {
 }
 
 export const refreshAll = async (env: Env, now: number) => {
-    const snapshot = await collect(env, loadConfig(env), now)
+    const config = loadConfig(env)
+    const { snapshot, repoSignals } = await collect(env, config, now)
+
+    let domains: Awaited<ReturnType<typeof refreshDomains>> = null
+    try {
+        domains = await refreshDomains(env.STATUS, config.domains, now)
+    } catch (error) {
+        snapshot.warnings.push('Domain expiry could not be checked')
+        console.error('domains', error)
+    }
+    snapshot.domains = domains ? domainsSection(domains, now) : null
+
     await env.STATUS.put(LATEST, JSON.stringify(snapshot))
     await writeRollup(env.DB, snapshot)
+
+    const { alerts, state: next } = deliveryAlerts(
+        await state<DeliveryState>(env, DELIVERY_STATE, emptyDelivery),
+        repoSignals.map((r) => ({ key: r.repo, public: r.public, red: r.red })),
+        domains
+            ? domains.checks.map((c) => ({
+                  key: c.name,
+                  public: c.public,
+                  daysLeft: daysLeft(c.expiresAt, now),
+              }))
+            : null,
+    )
+    await env.STATUS.put(DELIVERY_STATE, JSON.stringify(next))
+    await send(env, alerts)
 }

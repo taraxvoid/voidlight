@@ -1,6 +1,6 @@
 # voidlight
 
-Fleet status on Cloudflare Workers: how my sites and pipelines are actually doing. Delivery metrics in DORA terms, supply-chain hygiene, and uptime, served as one JSON document and a few shields.io badges.
+Fleet status on Cloudflare Workers: how my sites and pipelines are actually doing. Delivery metrics in DORA terms, supply-chain hygiene, voidflow adoption, uptime and domain expiry, served as one JSON document and a few shields.io badges, with push alerts over ntfy when something changes.
 
 Failures are shown, not filtered. A red build that went green in 12 minutes is better evidence than a wall of green.
 
@@ -10,7 +10,7 @@ GET  /badge/<metric>      shields.io endpoint JSON
 POST /ingest/spend        signed agent-spend summary (disabled unless configured)
 ```
 
-Badges: `deploy-frequency`, `lead-time`, `change-failure-rate`, `time-to-restore`, `sha-pinned`, `uptime`.
+Badges: `deploy-frequency`, `lead-time`, `change-failure-rate`, `time-to-restore`, `sha-pinned`, `voidflow`, `uptime`.
 
 ```md
 ![change failure rate](https://img.shields.io/endpoint?url=https://status.taraxvoid.com/badge/change-failure-rate)
@@ -34,7 +34,9 @@ Each repository names one workflow (`workflow`, default `ci.yml`) as its pipelin
 | Renovate merged, time open | | Renovate PRs merged in the window, and how long each was open. |
 | SHA-pinned refs | | Third-party `uses:` refs in `.github/workflows` and `.github/actions` pinned to a full 40-character commit SHA. Local actions and `docker://` images are not counted. |
 | zizmor, gitleaks findings | | Open code-scanning alerts from each tool. `null` until the pipeline uploads SARIF for that tool (today both run as blocking gates, so a green `main` means zero). |
+| voidflow adoption | | Per consumer: every voidflow version referenced in workflows (`uses: taraxvoid/voidflow/...@<sha> # vX.Y.Z`, or a tag) and the `@taraxvoid/voidflow` pin in `package.json`, against voidflow's latest release. A consumer is current when every reference equals it. A range (`^0.12.3`) is reported by its floor with `packagePinned: false`. The badge names the version (`v0.13.1 · 6/8 current`). |
 | Uptime (24h, 30d) | | Share of 5-minute probes answered below HTTP 400. Redirects are recorded, never followed. |
+| Domain expiry | | Registration expiry from RDAP (via rdap.org), re-checked when over 20 hours old; a failed lookup keeps the last known date. TLS certificates are not tracked separately: every site's certificate is auto-renewed by its host, and an expired one fails the uptime probe. |
 
 The definitions are pinned by unit tests in `test/`.
 
@@ -52,17 +54,31 @@ The definitions are pinned by unit tests in `test/`.
 
 voidlight never holds the OpenRouter management key or card credentials. rookery's `spend.py publish` computes the summary where those live and POSTs it here, signed with HMAC-SHA256 over `timestamp.body` (`X-Voidlight-Timestamp`, ms since epoch, and `X-Voidlight-Signature: sha256=<hex>`). Requests more than 5 minutes off are refused, so captured requests can't be replayed. The body is re-validated against an exact schema (`src/spend.ts`): an extra field, an amount, a key name or card detail is rejected with 422, not stored. Enable with `bunx wrangler secret put SPEND_INGEST_SECRET`; without it the endpoint is a 404.
 
+## Alerts (ntfy)
+
+Push notifications go to an [ntfy](https://ntfy.sh) topic, only on a change of state:
+
+| Alert | When | Priority |
+| --- | --- | --- |
+| `<site> is down` / `is back up` | 2 failed probes in a row (10 minutes); recovery on the next good probe | urgent / default |
+| `<repo>: default branch is red` / `back to green` | The hourly collection sees the pipeline go red or recover | high / default |
+| `<domain> expires in N days` | Crossing 30, 14, 7 and 1 days left, once each per registration period | default, high at 7, urgent at 1 |
+
+State lives in KV (`alerts:uptime`, `alerts:delivery`), one key per cron so they never overwrite each other. Private repositories and domains are alerted as "A private repo" / "A private domain", never by name: the ntfy server sees every message. Enable with `bunx wrangler secret put NTFY_URL` (e.g. `https://ntfy.sh/<unguessable-topic>`; anyone who knows a public ntfy.sh topic can read it) and, for a reserved topic, `NTFY_TOKEN`. Without `NTFY_URL` nothing is sent, but state still advances, so turning it on later doesn't replay old changes.
+
 ## Privacy and security
 
 - **Private repositories are aggregate only.** They are listed in the `PRIVATE_REPOS` secret, not in `wrangler.jsonc`. They add to the totals and to `privateCount`; their names, branches, commit messages and SHAs never reach the output, warnings included. Only `PUBLIC_REPOS` are named.
 - **Read-only credential.** `GITHUB_TOKEN` is a fine-grained PAT or GitHub App token with read-only Actions, Metadata, Contents, Pull requests and Code scanning alerts. No write scopes.
-- **No SSRF surface.** Uptime targets and repositories come only from config (https only, names validated). No request parameter reaches GitHub or a probe; the public endpoints only read KV.
+- **Private domains are aggregate only**, like private repositories: `PRIVATE_DOMAINS` names never reach `/status.json` or an alert.
+- **No SSRF surface.** Uptime targets, domains and repositories come only from config (https only, names validated). No request parameter reaches GitHub or a probe; the public endpoints only read KV.
 - **Cached, read-only endpoints.** `GET`/`HEAD` only, `Cache-Control: max-age=300`. The one write path, `/ingest/spend`, needs the shared secret and only accepts the fixed, amount-free schema above.
 
 ## How it runs
 
 - Cron `7 * * * *`: collect from GitHub, write the snapshot to KV (`status:latest`) and today's rollup to D1 (`daily`).
 - Cron `*/5 * * * *`: probe every target, store the result in D1 (`uptime_checks`, kept 35 days), refresh the snapshot's uptime section.
+- Domains: on the hourly cron, at most once per 20 hours, one RDAP lookup per domain.
 - Lead time needs one API call per deployed commit; results are cached in D1 (`pr_opened`), at most 60 new lookups per hour.
 
 ## Setup
@@ -80,7 +96,7 @@ Production, once:
 
 1. `bunx wrangler login`, then `bun run deploy`. KV and D1 are provisioned on that first deploy.
 2. `bun run db:migrate:prod`.
-3. `bunx wrangler secret put GITHUB_TOKEN`, optionally `SPEND_INGEST_SECRET` (same value as rookery's `voidlight-ingest` keychain entry), and `bunx wrangler secret put PRIVATE_REPOS` with JSON like `[{"repo":"owner/name","workflow":"ci.yml"}]`.
+3. `bunx wrangler secret put GITHUB_TOKEN`, optionally `NTFY_URL` and `NTFY_TOKEN` (see [Alerts](#alerts-ntfy)), `PRIVATE_DOMAINS` (JSON array of domain names), `SPEND_INGEST_SECRET` (same value as rookery's `voidlight-ingest` keychain entry), and `bunx wrangler secret put PRIVATE_REPOS` with JSON like `[{"repo":"owner/name","workflow":"ci.yml"}]`.
 4. Observability: create the `grafana-traces` and `grafana-logs` destinations in Cloudflare (Observability → Destinations) before the first deploy; `wrangler.jsonc` exports traces and logs there over OTLP. Set `persist: false` once data shows in Grafana.
 5. GitHub: secret `CLOUDFLARE_API_TOKEN`, variable `CLOUDFLARE_ACCOUNT_ID`, environment `prod`. After that, CI deploys `main` and applies migrations first.
 
