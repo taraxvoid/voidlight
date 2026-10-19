@@ -43,7 +43,7 @@ export const recordProbes = async (
     targets: UptimeConfig[],
     now: number,
     fetcher: typeof fetch = fetch,
-) => {
+): Promise<Probe[]> => {
     const results = await Promise.all(targets.map((t) => probe(t, fetcher)))
     await db.batch([
         ...results.map((r, i) =>
@@ -63,6 +63,7 @@ export const recordProbes = async (
             .prepare('DELETE FROM uptime_checks WHERE checked_at < ?')
             .bind(now - 35 * DAY),
     ])
+    return results
 }
 
 interface Row {

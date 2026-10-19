@@ -66,6 +66,17 @@ const BADGES: Record<
             color: rate === null ? GREY : rate === 1 ? 'brightgreen' : 'yellow',
         }
     },
+    voidflow: (s) => {
+        const v = s.voidflow
+        if (!v || v.latest === null || v.current === null) {
+            return { label: 'voidflow', message: 'n/a', color: GREY }
+        }
+        return {
+            label: 'voidflow',
+            message: `v${v.latest} · ${v.current}/${v.consumers} current`,
+            color: v.current === v.consumers ? 'brightgreen' : 'yellow',
+        }
+    },
     uptime: (s) => {
         const rates = s.uptime
             .map((t) => t.uptime30d)

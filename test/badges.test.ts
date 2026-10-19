@@ -48,4 +48,20 @@ describe('formatDuration', () => {
         expect(formatDuration(3 * 3600)).toBe('3.0h')
         expect(formatDuration(3 * 86400)).toBe('3.0d')
     })
+    test('voidflow badge names the version, not "latest"', () => {
+        const b = badge(
+            'voidflow',
+            snapshot({
+                voidflow: {
+                    latest: '0.13.1',
+                    consumers: 8,
+                    current: 6,
+                    repos: [],
+                },
+            }),
+        )
+        expect(b?.message).toBe('v0.13.1 · 6/8 current')
+        expect(b?.color).toBe('yellow')
+        expect(badge('voidflow', snapshot())?.message).toBe('n/a')
+    })
 })

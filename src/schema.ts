@@ -54,6 +54,43 @@ export interface UptimeTarget {
     uptime30d: number | null
 }
 
+/** One voidflow consumer on the public allowlist. */
+export interface VoidflowConsumer {
+    name: string
+    /** Versions referenced by `uses:` in workflows and actions, ascending. */
+    workflows: string[]
+    /** `@taraxvoid/voidflow` in package.json (a range's floor), or null. */
+    package: string | null
+    /** False when package.json uses a range instead of an exact pin. */
+    packagePinned: boolean | null
+    /** Every reference is the latest release; null when that is unknown. */
+    current: boolean | null
+}
+
+export interface VoidflowAdoption {
+    /** Latest voidflow release, without the `v`. */
+    latest: string | null
+    /** Repositories referencing any voidflow version (private included). */
+    consumers: number
+    /** Consumers whose every reference is `latest`. */
+    current: number | null
+    repos: VoidflowConsumer[]
+}
+
+export interface DomainExpiry {
+    name: string
+    expiresAt: string | null
+    daysLeft: number | null
+}
+
+export interface DomainsSection {
+    checkedAt: string
+    named: DomainExpiry[]
+    /** Private domains are never named: a count and the soonest expiry. */
+    privateCount: number
+    privateSoonestDays: number | null
+}
+
 /** Per-repo detail, only for repositories on the public allowlist. */
 export interface PublicRepo {
     name: string
@@ -69,6 +106,10 @@ export interface StatusSnapshot {
     delivery: DeliveryMetrics
     supplyChain: SupplyChainMetrics
     uptime: UptimeTarget[]
+    /** Fleet adoption of the latest voidflow release. */
+    voidflow?: VoidflowAdoption
+    /** Registration expiry from RDAP, refreshed daily. */
+    domains?: DomainsSection | null
     /** Generic problems collecting data. Never names a private repository. */
     warnings: string[]
     /**

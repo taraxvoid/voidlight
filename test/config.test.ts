@@ -39,4 +39,16 @@ describe('loadConfig', () => {
             ),
         ).toThrow()
     })
+    test('domains: lowercased, visibility by source, names validated', () => {
+        const c = loadConfig(
+            env({ DOMAINS: ['Example.ORG'], PRIVATE_DOMAINS: '["p.com"]' }),
+        )
+        expect(c.domains).toEqual([
+            { name: 'example.org', public: true },
+            { name: 'p.com', public: false },
+        ])
+        expect(() => loadConfig(env({ DOMAINS: ['a.com/x'] }))).toThrow()
+        expect(() => loadConfig(env({ DOMAINS: ['localhost'] }))).toThrow()
+        expect(loadConfig(env()).domains).toEqual([])
+    })
 })

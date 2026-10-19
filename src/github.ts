@@ -125,6 +125,22 @@ export class GitHub {
         return out
     }
 
+    /** Decoded text of one file on the default branch, or null if absent. */
+    async fileText(repo: string, path: string) {
+        const file = await this.maybe<{ content?: string }>(
+            `/repos/${repo}/contents/${path}`,
+        )
+        return file?.content ? atob(file.content.replace(/\n/g, '')) : null
+    }
+
+    /** Tag of the latest non-prerelease release, or null for none. */
+    async latestRelease(repo: string) {
+        const r = await this.maybe<{ tag_name: string }>(
+            `/repos/${repo}/releases/latest`,
+        )
+        return r?.tag_name ?? null
+    }
+
     /** Open code-scanning alerts for a tool, or null if none are reported. */
     async openAlerts(repo: string, tool: string) {
         const alerts = await this.maybe<unknown[]>(

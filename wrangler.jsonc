@@ -55,7 +55,20 @@
             { "name": "ravenflight.io", "url": "https://ravenflight.io/" },
             { "name": "queeromaha.net", "url": "https://queeromaha.net/" },
             { "name": "synthomaha.net", "url": "https://synthomaha.net/" },
-            { "name": "soundryomaha.net", "url": "https://soundryomaha.net/" }
+            { "name": "soundryomaha.org", "url": "https://soundryomaha.org/" },
+            { "name": "transbot.net", "url": "https://transbot.net/" }
+        ],
+        // Registration expiry, named in /status.json (RDAP, checked daily).
+        // Parked or otherwise unlisted domains go in the PRIVATE_DOMAINS
+        // secret (JSON array) and are only counted.
+        "DOMAINS": [
+            "taraxvoid.com",
+            "taraxvoid.net",
+            "ravenflight.io",
+            "queeromaha.net",
+            "synthomaha.net",
+            "soundryomaha.org",
+            "transbot.net"
         ]
     }
 }
