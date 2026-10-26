@@ -37,7 +37,7 @@
         // src/index.ts must match the second entry.
         "crons": ["7 * * * *", "*/5 * * * *"]
     },
-    "routes": [{ "pattern": "status.taraxvoid.com", "custom_domain": true }],
+    "routes": [{ "pattern": "status.taraxvoid.com", "custom_domain": true },{ "pattern": "status.txv.sh", "custom_domain": true }],
     "vars": {
         "WINDOW_DAYS": "30",
         // Named in /status.json. Private repositories go in the
@@ -56,6 +56,7 @@
             { "name": "queeromaha.net", "url": "https://queeromaha.net/" },
             { "name": "synthomaha.net", "url": "https://synthomaha.net/" },
             { "name": "soundryomaha.org", "url": "https://soundryomaha.org/" },
+            { "name": "txv.sh", "url": "https://txv.sh/" },
             { "name": "transbot.net", "url": "https://transbot.net/" }
         ],
         // Registration expiry, named in /status.json (RDAP, checked daily).
@@ -68,6 +69,7 @@
             "queeromaha.net",
             "synthomaha.net",
             "soundryomaha.org",
+            "txv.sh",
             "transbot.net"
         ]
     }
