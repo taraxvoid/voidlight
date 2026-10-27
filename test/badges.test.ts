@@ -60,7 +60,7 @@ describe('formatDuration', () => {
                 },
             }),
         )
-        expect(b?.message).toBe('v0.13.1 · 6/8 current')
+        expect(b?.message).toBe('v0.13.1 - 6/8 current')
         expect(b?.color).toBe('yellow')
         expect(badge('voidflow', snapshot())?.message).toBe('n/a')
     })

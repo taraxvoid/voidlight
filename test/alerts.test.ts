@@ -109,7 +109,7 @@ describe('deliveryAlerts: domain expiry', () => {
 
 describe('ntfy', () => {
     const alert = {
-        title: 'site is down — really',
+        title: 'site is down - really',
         body: 'body',
         priority: 'urgent' as const,
         tags: ['rotating_light'],
