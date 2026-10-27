@@ -37,7 +37,10 @@
         // src/index.ts must match the second entry.
         "crons": ["7 * * * *", "*/5 * * * *"]
     },
-    "routes": [{ "pattern": "status.taraxvoid.com", "custom_domain": true },{ "pattern": "status.txv.sh", "custom_domain": true }],
+    "routes": [
+        { "pattern": "status.taraxvoid.com", "custom_domain": true },
+        { "pattern": "status.txv.sh", "custom_domain": true }
+    ],
     "vars": {
         "WINDOW_DAYS": "30",
         // Named in /status.json. Private repositories go in the
