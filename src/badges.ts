@@ -73,7 +73,7 @@ const BADGES: Record<
         }
         return {
             label: 'voidflow',
-            message: `v${v.latest} · ${v.current}/${v.consumers} current`,
+            message: `v${v.latest} - ${v.current}/${v.consumers} current`,
             color: v.current === v.consumers ? 'brightgreen' : 'yellow',
         }
     },

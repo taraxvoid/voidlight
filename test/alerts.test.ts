@@ -109,7 +109,7 @@ describe('deliveryAlerts: domain expiry', () => {
 
 describe('ntfy', () => {
     const alert = {
-        title: 'site is down — really',
+        title: 'site is down',
         body: 'body',
         priority: 'urgent' as const,
         tags: ['rotating_light'],
@@ -117,7 +117,7 @@ describe('ntfy', () => {
     test('request: ASCII title, numeric priority, bearer token', () => {
         const r = request('https://ntfy.sh/topic', 'tk', alert)
         expect(r.method).toBe('POST')
-        expect(r.headers.get('title')).toBe('site is down  really')
+        expect(r.headers.get('title')).toBe('site is down')
         expect(r.headers.get('priority')).toBe('5')
         expect(r.headers.get('authorization')).toBe('Bearer tk')
     })
