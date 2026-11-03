@@ -1,11 +1,18 @@
 import { describe, expect, test } from 'bun:test'
-import type { Alert } from '../src/alerts'
+import {
+    type Alert,
+    deliveryAlerts,
+    emptyDelivery,
+    emptyUptime,
+    uptimeAlerts,
+} from '../src/alerts'
+import { emptyHeartbeat, heartbeatAlerts } from '../src/heartbeat'
 import { dispatch } from '../src/notify'
 import {
     DIGEST_EVERY_MS,
     emptyHeld,
-    HELD_STATE,
     type HeldState,
+    heldKey,
     inWindow,
     MAX_HELD,
     parseWindows,
@@ -77,6 +84,11 @@ describe('parseWindows', () => {
         ['a day out of range', { ...CHICAGO, days: [7] }],
         ['no days', { ...CHICAGO, days: [] }],
         ['an empty list', []],
+        ['a null entry', [null]],
+        ['a primitive entry', [5]],
+        ['a string entry', ['America/Chicago']],
+        ['an array entry', [[CHICAGO]]],
+        ['the string null', 'null'],
     ])('rejects %s', (_label, value) => {
         expect(() => parseWindows(value)).toThrow()
     })
@@ -240,18 +252,20 @@ describe('dispatch', () => {
             NTFY_URL: 'https://ntfy.test/topic',
             SLACK_WEBHOOK_URL: 'https://hooks.slack.com/services/T/B/x',
         }
-        await dispatch(env, [notify('main red')], CLOSED, fetcher)
+        await dispatch(env, [notify('main red')], CLOSED, 'delivery', fetcher)
         expect(calls).toEqual([])
-        expect(store.has(HELD_STATE)).toBe(true)
+        expect(store.has(heldKey('delivery'))).toBe(true)
 
-        await dispatch(env, [], OPEN, fetcher) // an empty tick still flushes
+        await dispatch(env, [], OPEN, 'delivery', fetcher) // an empty tick still flushes
         expect(calls.map((c) => c.url.split('/')[2])).toEqual([
             'ntfy.test',
             'hooks.slack.com',
         ])
         expect(calls[0]?.title).toBe('main red')
         expect(calls[1]?.text).toContain('main red')
-        expect(JSON.parse(store.get(HELD_STATE) ?? '{}').held).toEqual([])
+        expect(JSON.parse(store.get(heldKey('delivery')) ?? '{}').held).toEqual(
+            [],
+        )
     })
     test('a page goes out at once with the window closed', async () => {
         const { kv } = memoryKv()
@@ -264,6 +278,7 @@ describe('dispatch', () => {
             },
             [page('flock stopped checking in')],
             CLOSED,
+            'delivery',
             fetcher,
         )
         expect(calls.map((c) => c.title)).toEqual(['flock stopped checking in'])
@@ -286,6 +301,7 @@ describe('dispatch', () => {
                 },
                 [notify('main red')],
                 CLOSED,
+                'delivery',
                 fetcher,
             )
         } finally {
@@ -300,6 +316,7 @@ describe('dispatch', () => {
             { STATUS: kv, NTFY_URL: 'https://ntfy.test/topic' },
             [digest('expires')],
             CLOSED,
+            'delivery',
             fetcher,
         )
         expect(calls.map((c) => c.title)).toEqual(['expires'])
@@ -332,5 +349,138 @@ describe('slack', () => {
         expect(t).toBe(
             ':rotating_light: *a &lt;b&gt; &amp; c*\n&lt;!channel&gt; hi',
         )
+    })
+})
+
+describe('removing or breaking the window never loses a held alert', () => {
+    test('route releases what is held, bundled, when windows go away', () => {
+        let state: HeldState = emptyHeld()
+        for (const t of ['a red', 'b red'])
+            state = route(state, [notify(t)], CLOSED, windows()).state
+        const r = route(state, [notify('c red')], CLOSED, null)
+        expect(r.send.map((a) => a.title)).toEqual([
+            '2 held alerts released',
+            'c red',
+        ])
+        expect(r.send[0]?.body).toBe('- a red\n- b red')
+        expect(r.state).toEqual(emptyHeld())
+    })
+    test('a single held alert is released as is', () => {
+        const held = route(
+            emptyHeld(),
+            [digest('one')],
+            CLOSED,
+            windows(),
+        ).state
+        const r = route(held, [], CLOSED, null)
+        expect(r.send.map((a) => a.title)).toEqual(['one'])
+    })
+})
+
+describe('held queues are per cron', () => {
+    const memory = () => {
+        const store = new Map<string, string>()
+        return {
+            store,
+            kv: {
+                get: async (k: string) => {
+                    const v = store.get(k)
+                    return v === undefined ? null : JSON.parse(v)
+                },
+                put: async (k: string, v: string) => {
+                    store.set(k, v)
+                },
+            } as unknown as KVNamespace,
+        }
+    }
+    const quiet = (async () => new Response(null)) as unknown as typeof fetch
+
+    test('each scope reads and writes only its own key', async () => {
+        const { kv, store } = memory()
+        const env = { STATUS: kv, ATTENTION_WINDOW: CHICAGO }
+        await dispatch(env, [notify('from uptime')], CLOSED, 'uptime', quiet)
+        await dispatch(
+            env,
+            [notify('from delivery')],
+            CLOSED,
+            'delivery',
+            quiet,
+        )
+        const titles = (scope: 'uptime' | 'delivery') =>
+            (
+                JSON.parse(store.get(heldKey(scope)) ?? '{}') as HeldState
+            ).held.map((h) => h.alert.title)
+        expect(titles('uptime')).toEqual(['from uptime'])
+        expect(titles('delivery')).toEqual(['from delivery'])
+    })
+    test('a tick of one cron leaves the other cron queue alone', async () => {
+        const { kv, store } = memory()
+        const env = { STATUS: kv, ATTENTION_WINDOW: CHICAGO }
+        await dispatch(env, [notify('red')], CLOSED, 'delivery', quiet)
+        const before = store.get(heldKey('delivery'))
+        await dispatch(env, [], OPEN, 'uptime', quiet) // window open, uptime tick
+        expect(store.get(heldKey('delivery'))).toBe(before)
+    })
+    test('a removed window releases the queue through dispatch', async () => {
+        const { kv } = memory()
+        const sent: string[] = []
+        const fetcher = (async (r: Request) => {
+            sent.push(r.headers.get('title') ?? '')
+            return new Response(null)
+        }) as unknown as typeof fetch
+        const base = { STATUS: kv, NTFY_URL: 'https://ntfy.test/topic' }
+        await dispatch(
+            { ...base, ATTENTION_WINDOW: CHICAGO },
+            [notify('red')],
+            CLOSED,
+            'delivery',
+            fetcher,
+        )
+        expect(sent).toEqual([])
+        await dispatch(base, [], CLOSED, 'delivery', fetcher) // window removed
+        expect(sent).toEqual(['red'])
+    })
+})
+
+describe('every recovery is notify, so it is not buried in a digest', () => {
+    test('site back up', () => {
+        const probe = (ok: boolean) => [
+            { name: 's', url: 'https://s.test/', ok, status: ok ? 200 : 503 },
+        ]
+        let state = emptyUptime()
+        for (const ok of [false, false])
+            state = uptimeAlerts(state, probe(ok)).state
+        const [back] = uptimeAlerts(state, probe(true)).alerts
+        expect(back?.title).toBe('s is back up')
+        expect(severityOf(back as Alert)).toBe('notify')
+    })
+    test('default branch back to green', () => {
+        const repo = (red: boolean) => [{ key: 'o/pub', public: true, red }]
+        const red = deliveryAlerts(emptyDelivery(), repo(true), null)
+        const [green] = deliveryAlerts(red.state, repo(false), null).alerts
+        expect(green?.title).toBe('o/pub: back to green')
+        expect(severityOf(green as Alert)).toBe('notify')
+    })
+    test('heartbeat checking in again', () => {
+        const sig = (lastSeen: number) => [
+            { name: 'flock', public: true, staleAfterMinutes: 15, lastSeen },
+        ]
+        const down = heartbeatAlerts(
+            emptyHeartbeat(),
+            sig(OPEN - 3_600_000),
+            OPEN,
+        )
+        const [up] = heartbeatAlerts(down.state, sig(OPEN), OPEN).alerts
+        expect(up?.title).toBe('flock is checking in again')
+        expect(severityOf(up as Alert)).toBe('notify')
+    })
+    test('a page is still a page, and expiry warnings stay digest', () => {
+        expect(severityOf(page())).toBe('page')
+        const far = deliveryAlerts(
+            emptyDelivery(),
+            [],
+            [{ key: 'a.com', public: true, daysLeft: 20 }],
+        )
+        expect(severityOf(far.alerts[0] as Alert)).toBe('digest')
     })
 })

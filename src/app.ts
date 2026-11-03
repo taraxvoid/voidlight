@@ -219,7 +219,7 @@ export const refreshUptime = async (env: Env, now: number) => {
         now,
     )
     await env.STATUS.put(HEARTBEAT_STATE, JSON.stringify(beats.state))
-    await dispatch(env, [...alerts, ...beats.alerts], now)
+    await dispatch(env, [...alerts, ...beats.alerts], now, 'uptime')
 
     const snapshot = await latest(env)
     if (!snapshot) return
@@ -255,5 +255,5 @@ export const refreshAll = async (env: Env, now: number) => {
             : null,
     )
     await env.STATUS.put(DELIVERY_STATE, JSON.stringify(next))
-    await dispatch(env, alerts, now)
+    await dispatch(env, alerts, now, 'delivery')
 }

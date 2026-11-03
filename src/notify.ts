@@ -8,10 +8,11 @@ import type { Alert } from './alerts'
 import { send as sendNtfy } from './ntfy'
 import {
     emptyHeld,
-    HELD_STATE,
     type HeldState,
+    heldKey,
     parseWindows,
     route,
+    type Scope,
 } from './routing'
 import { sendSlack } from './slack'
 
@@ -24,10 +25,16 @@ export interface NotifyEnv {
     SLACK_WEBHOOK_URL?: string
 }
 
+/**
+ * `scope` names the cron calling, and so which held queue it owns: each cron
+ * reads and writes only its own, so overlapping runs can't overwrite each
+ * other. A queue is flushed on the next tick of the cron that filled it.
+ */
 export const dispatch = async (
     env: NotifyEnv,
     incoming: Alert[],
     now: number,
+    scope: Scope,
     fetcher: typeof fetch = fetch,
 ) => {
     // A malformed window must not silently swallow alerts: fail open, which
@@ -39,12 +46,12 @@ export const dispatch = async (
         console.error('attention window ignored', error)
     }
 
-    const prev =
-        (await env.STATUS.get<HeldState>(HELD_STATE, 'json')) ?? emptyHeld()
+    const key = heldKey(scope)
+    const prev = (await env.STATUS.get<HeldState>(key, 'json')) ?? emptyHeld()
     const routed = route(prev, incoming, now, windows)
 
     const next = JSON.stringify(routed.state)
-    if (next !== JSON.stringify(prev)) await env.STATUS.put(HELD_STATE, next)
+    if (next !== JSON.stringify(prev)) await env.STATUS.put(key, next)
 
     await sendNtfy(env, routed.send, fetcher)
     await sendSlack(env, routed.send, fetcher)

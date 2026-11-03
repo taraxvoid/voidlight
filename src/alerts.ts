@@ -124,6 +124,7 @@ export const deliveryAlerts = (
                 body: 'The default branch pipeline passed again.',
                 priority: 'default',
                 tags: ['white_check_mark'],
+                severity: 'notify',
             })
         }
     }

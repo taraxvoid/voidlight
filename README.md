@@ -76,14 +76,14 @@ Every alert has a severity, and what happens to it depends on whether you are in
 | Severity | Examples | Inside a window | Outside a window |
 | --- | --- | --- | --- |
 | `page` | a site is down, a heartbeat source stopped checking in | sent at once | sent at once |
-| `notify` | default branch red, recoveries (back up, checking in again) | sent at once | held, sent when the window opens (several become one message) |
-| `digest` | domain expiry warnings, "back to green" | held, sent as one digest at most every 20 hours | held |
+| `notify` | default branch red, every recovery (back up, back to green, checking in again) | sent at once | held, sent when the window opens (several become one message) |
+| `digest` | domain expiry warnings (30 and 14 days) | held, sent as one digest at most every 20 hours | held |
 
-Severity comes from an alert's priority (urgent = page, high = notify, default = digest) unless the alert sets it. Recoveries are `notify` so that you hear a page is over without waiting for a digest.
+Severity comes from an alert's priority (urgent = page, high = notify, default = digest) unless the alert sets it. Every recovery is `notify`, so you hear that a problem is over without waiting for a digest.
 
 - **No window configured, no change:** every alert is sent at once, as before, and nothing is held. Set `ATTENTION_WINDOW` (var or secret) to turn holding on: one window or an array of up to four, each `{"timezone":"America/Chicago","start":"08:00","end":"22:00","days":[1,2,3,4,5]}`. `days` is optional (0 = Sunday); `start` is inclusive, `end` exclusive, and a window can't cross midnight (use two windows).
-- **A bad window fails open.** A malformed `ATTENTION_WINDOW` is logged and ignored, so alerts are delivered rather than silently held.
-- **Held alerts live in KV** (`alerts:held`, at most 50; digest items are shed first). Flushing happens on the 5-minute probe tick, so a window opening is noticed within five minutes.
+- **A bad or removed window never loses an alert.** A malformed `ATTENTION_WINDOW` is logged and ignored, so alerts are delivered rather than silently held, and anything already held is released at once (as one message if several).
+- **Held alerts live in KV, one queue per cron** (`alerts:held:uptime`, `alerts:held:delivery`; at most 50 each, digest items shed first), like every other alert-state key here, so the two crons never overwrite each other. A queue is flushed on the next tick of the cron that filled it: within five minutes for uptime and heartbeat alerts, and at the next hourly collection (minute 7) for GitHub and domain alerts.
 - **Slack is an optional second sink** beside ntfy: `bunx wrangler secret put SLACK_WEBHOOK_URL` with an incoming-webhook URL. It must be `https://hooks.slack.com/services/...`; anything else is ignored. Slack gets exactly what ntfy gets, with the same rule that private repos, domains and services are never named.
 
 ## Heartbeats

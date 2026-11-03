@@ -47,7 +47,12 @@ export interface HeldState {
 
 export const emptyHeld = (): HeldState => ({ held: [], digestAt: null })
 
-export const HELD_STATE = 'alerts:held'
+/**
+ * One held queue per cron, like every other alert-state key here, so the
+ * hourly and 5-minute jobs never overwrite each other's read-modify-write.
+ */
+export type Scope = 'uptime' | 'delivery'
+export const heldKey = (scope: Scope) => `alerts:held:${scope}`
 export const MAX_HELD = 50
 /** At most one digest per this long (a little under a day, so a daily window
  * that opens a few minutes earlier tomorrow still gets one). */
@@ -76,8 +81,10 @@ export const parseWindows = (value: unknown): AttentionWindow[] | null => {
     if (list.length === 0 || list.length > 4)
         throw new Error('invalid attention window list')
     return list.map((w) => {
+        if (typeof w !== 'object' || w === null || Array.isArray(w))
+            throw new Error('invalid attention window')
         const o = w as Record<string, unknown>
-        if (typeof o?.timezone !== 'string')
+        if (typeof o.timezone !== 'string')
             throw new Error('invalid attention window timezone')
         // Throws RangeError for an unknown zone.
         new Intl.DateTimeFormat('en-US', { timeZone: o.timezone })
@@ -140,8 +147,24 @@ export const route = (
     now: number,
     windows: AttentionWindow[] | null,
 ): Routed => {
-    // No window configured: deliver everything at once, hold nothing.
-    if (windows === null) return { send: incoming, state: emptyHeld() }
+    // No window configured (never set, removed, or malformed and ignored):
+    // deliver at once and hold nothing. Anything already held is released
+    // first, as one message, so changing the config never loses an alert.
+    if (windows === null) {
+        const released =
+            prev.held.length === 1 && prev.held[0]
+                ? [prev.held[0].alert]
+                : prev.held.length > 1
+                  ? [
+                        bundle(
+                            `${prev.held.length} held alerts released`,
+                            prev.held,
+                            'high',
+                        ),
+                    ]
+                  : []
+        return { send: [...released, ...incoming], state: emptyHeld() }
+    }
 
     const send: Alert[] = []
     let held = [...prev.held]
