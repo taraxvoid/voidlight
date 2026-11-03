@@ -56,7 +56,10 @@
             { "name": "taraxvoid.com", "url": "https://taraxvoid.com/" },
             { "name": "taraxvoid.net", "url": "https://taraxvoid.net/" },
             { "name": "ravenflight.io", "url": "https://ravenflight.io/" },
-            { "name": "app.ravenflight.io", "url": "https://app.ravenflight.io/" },
+            {
+                "name": "app.ravenflight.io",
+                "url": "https://app.ravenflight.io/"
+            },
             { "name": "api.rvnflt.io", "url": "https://api.rvnflt.io/health" },
             { "name": "rvnflt.com", "url": "https://rvnflt.com/_health" },
             { "name": "queeromaha.net", "url": "https://queeromaha.net/" },
