@@ -57,6 +57,14 @@ export interface Env {
     PRIVATE_HEARTBEATS?: string
     /** Secret. HMAC key for POST /ingest/heartbeat; unset disables it. */
     HEARTBEAT_INGEST_SECRET?: string
+    /**
+     * JSON, one window or an array: { timezone, start, end, days? }. Alerts
+     * below page severity are held outside it (src/routing.ts). Unset: no
+     * holding.
+     */
+    ATTENTION_WINDOW?: unknown
+    /** Secret. Slack incoming-webhook URL (hooks.slack.com); optional. */
+    SLACK_WEBHOOK_URL?: string
     /** Secret. ntfy topic URL (https); unset disables alerts. */
     NTFY_URL?: string
     /** Secret. ntfy access token for a protected topic. */

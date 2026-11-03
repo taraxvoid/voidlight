@@ -27,7 +27,7 @@ import {
     heartbeatsSection,
     parseHeartbeat,
 } from './heartbeat'
-import { send } from './ntfy'
+import { dispatch } from './notify'
 import type { StatusSnapshot } from './schema'
 import {
     MAX_BODY,
@@ -219,7 +219,7 @@ export const refreshUptime = async (env: Env, now: number) => {
         now,
     )
     await env.STATUS.put(HEARTBEAT_STATE, JSON.stringify(beats.state))
-    await send(env, [...alerts, ...beats.alerts])
+    await dispatch(env, [...alerts, ...beats.alerts], now)
 
     const snapshot = await latest(env)
     if (!snapshot) return
@@ -255,5 +255,5 @@ export const refreshAll = async (env: Env, now: number) => {
             : null,
     )
     await env.STATUS.put(DELIVERY_STATE, JSON.stringify(next))
-    await send(env, alerts)
+    await dispatch(env, alerts, now)
 }

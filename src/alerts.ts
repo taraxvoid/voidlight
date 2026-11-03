@@ -16,12 +16,17 @@ export const DELIVERY_STATE = 'alerts:delivery'
 
 export type Priority = 'default' | 'high' | 'urgent'
 
+/** How an alert is routed (src/routing.ts). */
+export type Severity = 'page' | 'notify' | 'digest'
+
 export interface Alert {
     /** ASCII only: ntfy reads it from an HTTP header. */
     title: string
     body: string
     priority: Priority
     tags: string[]
+    /** Overrides the severity derived from priority (urgent=page, high=notify, else digest). */
+    severity?: Severity
 }
 
 export interface UptimeState {
@@ -70,6 +75,7 @@ export const uptimeAlerts = (
                 body: `${p.url} answered HTTP ${p.status}.`,
                 priority: 'default',
                 tags: ['white_check_mark'],
+                severity: 'notify',
             })
         }
     }

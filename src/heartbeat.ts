@@ -124,6 +124,7 @@ export const heartbeatAlerts = (
                 body: 'Heartbeats have resumed.',
                 priority: 'default',
                 tags: ['white_check_mark'],
+                severity: 'notify',
             })
         }
     }
