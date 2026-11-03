@@ -79,6 +79,17 @@ const heartbeats = (value: unknown, isPublic: boolean): HeartbeatConfig[] => {
     })
 }
 
+/**
+ * One name, one source. Two entries with the same name would share a KV key,
+ * and a name in both lists would put a private source under a public label.
+ * The error never echoes a name, since one of them may be private.
+ */
+const uniqueHeartbeats = (list: HeartbeatConfig[]): HeartbeatConfig[] => {
+    if (new Set(list.map((h) => h.name)).size !== list.length)
+        throw new Error('duplicate heartbeat name')
+    return list
+}
+
 const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
 const WORKFLOW = /^[A-Za-z0-9._-]+\.ya?ml$/
 
@@ -127,10 +138,10 @@ export const loadConfig = (env: Env) => {
             ...repos(json(env.PRIVATE_REPOS), false),
         ],
         targets: targets(json(env.UPTIME_TARGETS)),
-        heartbeats: [
+        heartbeats: uniqueHeartbeats([
             ...heartbeats(json(env.HEARTBEATS), true),
             ...heartbeats(json(env.PRIVATE_HEARTBEATS), false),
-        ],
+        ]),
         domains: [
             ...domains(json(env.DOMAINS), true),
             ...domains(json(env.PRIVATE_DOMAINS), false),

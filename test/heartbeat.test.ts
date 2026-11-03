@@ -161,6 +161,21 @@ describe('loadConfig: heartbeats', () => {
             { name: 'x', staleAfterMinutes: 30, public: false },
         ])
     })
+    test('rejects a name used twice, in one list or across both', () => {
+        expect(() =>
+            loadConfig({
+                ...base,
+                HEARTBEATS: [{ name: 'flock' }, { name: 'flock' }],
+            } as Env),
+        ).toThrow('duplicate heartbeat name')
+        expect(() =>
+            loadConfig({
+                ...base,
+                HEARTBEATS: [{ name: 'flock' }],
+                PRIVATE_HEARTBEATS: '[{"name":"flock"}]',
+            } as Env),
+        ).toThrow('duplicate heartbeat name')
+    })
     test.each([
         ['a bad name', [{ name: '../x' }]],
         [
