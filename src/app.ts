@@ -16,6 +16,17 @@ import { badge, badgeNames } from './badges'
 import { collect, writeRollup } from './collect'
 import { type Env, loadConfig } from './config'
 import { daysLeft, domainsSection, refreshDomains } from './domains'
+import {
+    emptyHeartbeat,
+    HEARTBEAT_MAX_BODY,
+    HEARTBEAT_STATE,
+    type HeartbeatSignal,
+    type HeartbeatState,
+    heartbeatAlerts,
+    heartbeatKey,
+    heartbeatsSection,
+    parseHeartbeat,
+} from './heartbeat'
 import { send } from './ntfy'
 import type { StatusSnapshot } from './schema'
 import {
@@ -72,11 +83,66 @@ const ingestSpend = async (request: Request, env: Env, now: number) => {
     return new Response(null, { status: 204 })
 }
 
+/** Last-received time per configured heartbeat source, from KV. */
+const heartbeatSignals = async (
+    env: Env,
+    sources: ReturnType<typeof loadConfig>['heartbeats'],
+): Promise<HeartbeatSignal[]> =>
+    Promise.all(
+        sources.map(async (h) => ({
+            name: h.name,
+            public: h.public,
+            staleAfterMinutes: h.staleAfterMinutes,
+            lastSeen: await env.STATUS.get<number>(
+                heartbeatKey(h.name),
+                'json',
+            ),
+        })),
+    )
+
+/**
+ * POST /ingest/heartbeat: a signed "alive" from a configured source. Disabled
+ * (404) unless HEARTBEAT_INGEST_SECRET is set. Stores only the receive time.
+ */
+const ingestHeartbeat = async (request: Request, env: Env, now: number) => {
+    const secret = env.HEARTBEAT_INGEST_SECRET
+    if (!secret) return json({ error: 'not found' }, 404)
+    const length = Number(request.headers.get('content-length') ?? '0')
+    if (length > HEARTBEAT_MAX_BODY) return json({ error: 'too large' }, 413)
+    const body = await request.text()
+    if (body.length > HEARTBEAT_MAX_BODY)
+        return json({ error: 'too large' }, 413)
+    const ok = await verify(
+        secret,
+        request.headers.get('x-voidlight-timestamp'),
+        request.headers.get('x-voidlight-signature'),
+        body,
+        now,
+    )
+    if (!ok) return json({ error: 'unauthorized' }, 401)
+    let beat: ReturnType<typeof parseHeartbeat> = null
+    try {
+        beat = parseHeartbeat(JSON.parse(body))
+    } catch {
+        beat = null
+    }
+    if (!beat) return json({ error: 'invalid' }, 422)
+    const known = loadConfig(env).heartbeats.some((h) => h.name === beat.source)
+    if (!known) return json({ error: 'invalid' }, 422)
+    await env.STATUS.put(heartbeatKey(beat.source), JSON.stringify(now))
+    return new Response(null, { status: 204 })
+}
+
 export const handle = async (request: Request, env: Env, now = Date.now()) => {
     const { pathname } = new URL(request.url)
     if (pathname === '/ingest/spend') {
         return request.method === 'POST'
             ? ingestSpend(request, env, now)
+            : new Response(null, { status: 405, headers: { Allow: 'POST' } })
+    }
+    if (pathname === '/ingest/heartbeat') {
+        return request.method === 'POST'
+            ? ingestHeartbeat(request, env, now)
             : new Response(null, { status: 405, headers: { Allow: 'POST' } })
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -92,12 +158,20 @@ export const handle = async (request: Request, env: Env, now = Date.now()) => {
     }
 
     if (pathname === '/status.json') {
-        const [snapshot, spend] = await Promise.all([
+        const sources = loadConfig(env).heartbeats
+        const [snapshot, spend, signals] = await Promise.all([
             latest(env),
             env.STATUS.get<SpendSection>(SPEND_KEY, 'json'),
+            heartbeatSignals(env, sources),
         ])
         return snapshot
-            ? json({ ...snapshot, spend: spend ? view(spend, now) : null })
+            ? json({
+                  ...snapshot,
+                  spend: spend ? view(spend, now) : null,
+                  ...(signals.length > 0
+                      ? { heartbeats: heartbeatsSection(signals, now) }
+                      : {}),
+              })
             : json({ error: 'no snapshot yet' }, 503)
     }
 
@@ -136,7 +210,16 @@ export const refreshUptime = async (env: Env, now: number) => {
         })),
     )
     await env.STATUS.put(UPTIME_STATE, JSON.stringify(next))
-    await send(env, alerts)
+
+    // Heartbeats are checked on the same 5-minute tick, with their own state
+    // key so the two never overwrite each other.
+    const beats = heartbeatAlerts(
+        await state<HeartbeatState>(env, HEARTBEAT_STATE, emptyHeartbeat),
+        await heartbeatSignals(env, config.heartbeats),
+        now,
+    )
+    await env.STATUS.put(HEARTBEAT_STATE, JSON.stringify(beats.state))
+    await send(env, [...alerts, ...beats.alerts])
 
     const snapshot = await latest(env)
     if (!snapshot) return

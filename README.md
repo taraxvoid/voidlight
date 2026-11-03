@@ -8,6 +8,7 @@ Failures are shown, not filtered. A red build that went green in 12 minutes is b
 GET  /status.json         the latest snapshot (shape: src/schema.ts)
 GET  /badge/<metric>      shields.io endpoint JSON
 POST /ingest/spend        signed agent-spend summary (disabled unless configured)
+POST /ingest/heartbeat    signed "alive" from a configured system (disabled unless configured)
 ```
 
 Badges: `deploy-frequency`, `lead-time`, `change-failure-rate`, `time-to-restore`, `sha-pinned`, `voidflow`, `uptime`.
@@ -64,7 +65,21 @@ Push notifications go to an [ntfy](https://ntfy.sh) topic, only on a change of s
 | `<repo>: default branch is red` / `back to green` | The hourly collection sees the pipeline go red or recover | high / default |
 | `<domain> expires in N days` | Crossing 30, 14, 7 and 1 days left, once each per registration period | default, high at 7, urgent at 1 |
 
-State lives in KV (`alerts:uptime`, `alerts:delivery`), one key per cron so they never overwrite each other. Private repositories and domains are alerted as "A private repo" / "A private domain", never by name: the ntfy server sees every message. Enable with `bunx wrangler secret put NTFY_URL` (e.g. `https://ntfy.sh/<unguessable-topic>`; anyone who knows a public ntfy.sh topic can read it) and, for a reserved topic, `NTFY_TOKEN`. Without `NTFY_URL` nothing is sent, but state still advances, so turning it on later doesn't replay old changes.
+| `<system> stopped checking in` / `is checking in again` | A configured heartbeat source is silent for its window (default 15 minutes); recovery on the next beat | urgent / default |
+
+State lives in KV (`alerts:uptime`, `alerts:delivery`, `alerts:heartbeat`), one key per cron so they never overwrite each other. Private repositories and domains are alerted as "A private repo" / "A private domain", never by name: the ntfy server sees every message. Enable with `bunx wrangler secret put NTFY_URL` (e.g. `https://ntfy.sh/<unguessable-topic>`; anyone who knows a public ntfy.sh topic can read it) and, for a reserved topic, `NTFY_TOKEN`. Without `NTFY_URL` nothing is sent, but state still advances, so turning it on later doesn't replay old changes.
+
+## Heartbeats
+
+For systems with nothing public to probe, such as the flock runner cluster: the system pushes a signed heartbeat every 5 minutes and voidlight alerts when the pushes stop. This is a dead-man's switch, so it works even when the system is down entirely and cannot report anything itself.
+
+- Sources are config only: `HEARTBEATS` in `wrangler.jsonc` (named in `/status.json` and alerts) and the `PRIVATE_HEARTBEATS` secret (JSON array of `{"name":"flock","staleAfterMinutes":15}`; counted, never named). A beat from an unknown source is rejected with 422.
+- Signed like the spend ingest (HMAC-SHA256 over `timestamp.body`, five-minute skew), but with its own secret, `HEARTBEAT_INGEST_SECRET`, so a cluster that can post heartbeats can't post spend. Unset, the endpoint is a 404.
+- The body is exactly `{"version":1,"source":"<name>"}`. voidlight records its own receive time; the sender's clock only has to be within five minutes.
+- A source never seen is unknown (`up: null`), not down, so enabling it before the sender exists doesn't page. After the first beat, silence pages. `staleAfterMinutes` must be 10 to 1440: the alert is evaluated on the 5-minute probe cron.
+- `/status.json` gains `heartbeats` (`named[]` with `lastSeen` and `up`, plus `privateCount` and `privateDown`) only when sources are configured.
+
+Sender: [`scripts/heartbeat.sh <url> <source>`](scripts/heartbeat.sh) with `HEARTBEAT_INGEST_SECRET` in the environment. It needs only `curl` and `openssl`, so it runs from a Kubernetes CronJob (every 5 minutes), cron or CI.
 
 ## Privacy and security
 
@@ -96,7 +111,7 @@ Production, once:
 
 1. `bunx wrangler login`, then `bun run deploy`. KV and D1 are provisioned on that first deploy.
 2. `bun run db:migrate:prod`.
-3. `bunx wrangler secret put GITHUB_TOKEN`, optionally `NTFY_URL` and `NTFY_TOKEN` (see [Alerts](#alerts-ntfy)), `PRIVATE_DOMAINS` (JSON array of domain names), `SPEND_INGEST_SECRET` (same value as rookery's `voidlight-ingest` keychain entry), and `bunx wrangler secret put PRIVATE_REPOS` with JSON like `[{"repo":"owner/name","workflow":"ci.yml"}]`.
+3. `bunx wrangler secret put GITHUB_TOKEN`, optionally `HEARTBEAT_INGEST_SECRET` and `PRIVATE_HEARTBEATS` (see [Heartbeats](#heartbeats)), `NTFY_URL` and `NTFY_TOKEN` (see [Alerts](#alerts-ntfy)), `PRIVATE_DOMAINS` (JSON array of domain names), `SPEND_INGEST_SECRET` (same value as rookery's `voidlight-ingest` keychain entry), and `bunx wrangler secret put PRIVATE_REPOS` with JSON like `[{"repo":"owner/name","workflow":"ci.yml"}]`.
 4. Observability: create the `grafana-traces` and `grafana-logs` destinations in Cloudflare (Observability → Destinations) before the first deploy; `wrangler.jsonc` exports traces and logs there over OTLP. Set `persist: false` once data shows in Grafana.
 5. GitHub: secret `CLOUDFLARE_API_TOKEN`, variable `CLOUDFLARE_ACCOUNT_ID`, environment `prod`. After that, CI deploys `main` and applies migrations first.
 
