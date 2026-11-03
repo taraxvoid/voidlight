@@ -3,6 +3,13 @@
  * from a request, so there is nothing for a caller to point the Worker at.
  */
 
+import {
+    DEFAULT_STALE_MINUTES,
+    type HeartbeatConfig,
+    isSourceName,
+    MIN_STALE_MINUTES,
+} from './heartbeat'
+
 export interface RepoConfig {
     /** owner/name */
     repo: string
@@ -23,6 +30,11 @@ export interface DomainConfig {
     public: boolean
 }
 
+export interface HeartbeatEntry {
+    name: string
+    staleAfterMinutes?: number
+}
+
 export interface Env {
     STATUS: KVNamespace
     DB: D1Database
@@ -39,10 +51,43 @@ export interface Env {
     DOMAINS?: string[] | string
     /** Secret, JSON array. Domains reported only as a count and soonest expiry. */
     PRIVATE_DOMAINS?: string
+    /** Systems that push heartbeats, named in /status.json (src/heartbeat.ts). */
+    HEARTBEATS?: HeartbeatEntry[] | string
+    /** Secret, JSON array. Heartbeat sources reported only as a count. */
+    PRIVATE_HEARTBEATS?: string
+    /** Secret. HMAC key for POST /ingest/heartbeat; unset disables it. */
+    HEARTBEAT_INGEST_SECRET?: string
     /** Secret. ntfy topic URL (https); unset disables alerts. */
     NTFY_URL?: string
     /** Secret. ntfy access token for a protected topic. */
     NTFY_TOKEN?: string
+}
+
+const heartbeats = (value: unknown, isPublic: boolean): HeartbeatConfig[] => {
+    if (!Array.isArray(value)) throw new Error('heartbeats must be an array')
+    return value.map((h) => {
+        const name = h?.name
+        const minutes = h?.staleAfterMinutes ?? DEFAULT_STALE_MINUTES
+        if (
+            !isSourceName(name) ||
+            !Number.isInteger(minutes) ||
+            minutes < MIN_STALE_MINUTES ||
+            minutes > 1440
+        )
+            throw new Error('invalid heartbeat entry')
+        return { name, staleAfterMinutes: minutes, public: isPublic }
+    })
+}
+
+/**
+ * One name, one source. Two entries with the same name would share a KV key,
+ * and a name in both lists would put a private source under a public label.
+ * The error never echoes a name, since one of them may be private.
+ */
+const uniqueHeartbeats = (list: HeartbeatConfig[]): HeartbeatConfig[] => {
+    if (new Set(list.map((h) => h.name)).size !== list.length)
+        throw new Error('duplicate heartbeat name')
+    return list
 }
 
 const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
@@ -93,6 +138,10 @@ export const loadConfig = (env: Env) => {
             ...repos(json(env.PRIVATE_REPOS), false),
         ],
         targets: targets(json(env.UPTIME_TARGETS)),
+        heartbeats: uniqueHeartbeats([
+            ...heartbeats(json(env.HEARTBEATS), true),
+            ...heartbeats(json(env.PRIVATE_HEARTBEATS), false),
+        ]),
         domains: [
             ...domains(json(env.DOMAINS), true),
             ...domains(json(env.PRIVATE_DOMAINS), false),

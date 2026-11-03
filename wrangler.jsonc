@@ -56,12 +56,23 @@
             { "name": "taraxvoid.com", "url": "https://taraxvoid.com/" },
             { "name": "taraxvoid.net", "url": "https://taraxvoid.net/" },
             { "name": "ravenflight.io", "url": "https://ravenflight.io/" },
+            {
+                "name": "app.ravenflight.io",
+                "url": "https://app.ravenflight.io/"
+            },
+            { "name": "api.rvnflt.io", "url": "https://api.rvnflt.io/health" },
+            { "name": "rvnflt.com", "url": "https://rvnflt.com/_health" },
             { "name": "queeromaha.net", "url": "https://queeromaha.net/" },
             { "name": "synthomaha.net", "url": "https://synthomaha.net/" },
             { "name": "soundryomaha.org", "url": "https://soundryomaha.org/" },
             { "name": "txv.sh", "url": "https://txv.sh/" },
             { "name": "transbot.net", "url": "https://transbot.net/" }
         ],
+        // Systems that push a signed heartbeat to POST /ingest/heartbeat
+        // (src/heartbeat.ts). Names listed here appear in /status.json and in
+        // alerts; private ones go in the PRIVATE_HEARTBEATS secret (same
+        // shape) and are only counted. staleAfterMinutes defaults to 15.
+        "HEARTBEATS": [],
         // Registration expiry, named in /status.json (RDAP, checked daily).
         // Parked or otherwise unlisted domains go in the PRIVATE_DOMAINS
         // secret (JSON array) and are only counted.

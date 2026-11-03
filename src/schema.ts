@@ -91,6 +91,21 @@ export interface DomainsSection {
     privateSoonestDays: number | null
 }
 
+export interface HeartbeatView {
+    name: string
+    lastSeen: string | null
+    /** null until the first heartbeat has been received. */
+    up: boolean | null
+}
+
+/** Systems that push heartbeats (src/heartbeat.ts), such as flock. */
+export interface HeartbeatsSection {
+    named: HeartbeatView[]
+    /** Private sources are never named: a count and how many are down. */
+    privateCount: number
+    privateDown: number
+}
+
 /** Per-repo detail, only for repositories on the public allowlist. */
 export interface PublicRepo {
     name: string
@@ -117,4 +132,9 @@ export interface StatusSnapshot {
      * until rookery's `spend.py publish` has pushed one.
      */
     spend?: SpendView | null
+    /**
+     * Pushed heartbeats (src/heartbeat.ts), merged in when served; absent
+     * when none are configured.
+     */
+    heartbeats?: HeartbeatsSection
 }
