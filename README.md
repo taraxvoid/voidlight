@@ -69,6 +69,23 @@ Push notifications go to an [ntfy](https://ntfy.sh) topic, only on a change of s
 
 State lives in KV (`alerts:uptime`, `alerts:delivery`, `alerts:heartbeat`), one key per cron so they never overwrite each other. Private repositories and domains are alerted as "A private repo" / "A private domain", never by name: the ntfy server sees every message. Enable with `bunx wrangler secret put NTFY_URL` (e.g. `https://ntfy.sh/<unguessable-topic>`; anyone who knows a public ntfy.sh topic can read it) and, for a reserved topic, `NTFY_TOKEN`. Without `NTFY_URL` nothing is sent, but state still advances, so turning it on later doesn't replay old changes.
 
+## Routing: severity and attention windows
+
+Every alert has a severity, and what happens to it depends on whether you are inside an attention window:
+
+| Severity | Examples | Inside a window | Outside a window |
+| --- | --- | --- | --- |
+| `page` | a site is down, a heartbeat source stopped checking in | sent at once | sent at once |
+| `notify` | default branch red, every recovery (back up, back to green, checking in again) | sent at once | held, sent when the window opens (several become one message) |
+| `digest` | domain expiry warnings (30 and 14 days) | held, sent as one digest at most every 20 hours | held |
+
+Severity comes from an alert's priority (urgent = page, high = notify, default = digest) unless the alert sets it. Every recovery is `notify`, so you hear that a problem is over without waiting for a digest.
+
+- **No window configured, no change:** every alert is sent at once, as before, and nothing is held. Set `ATTENTION_WINDOW` (var or secret) to turn holding on: one window or an array of up to four, each `{"timezone":"America/Chicago","start":"08:00","end":"22:00","days":[1,2,3,4,5]}`. `days` is optional (0 = Sunday); `start` is inclusive, `end` exclusive, and a window can't cross midnight (use two windows).
+- **A bad or removed window never loses an alert.** A malformed `ATTENTION_WINDOW` is logged and ignored, so alerts are delivered rather than silently held, and anything already held is released at once (as one message if several).
+- **Held alerts live in KV, one queue per cron** (`alerts:held:uptime`, `alerts:held:delivery`; at most 50 each, digest items shed first), like every other alert-state key here, so the two crons never overwrite each other. A queue is flushed on the next tick of the cron that filled it: within five minutes for uptime and heartbeat alerts, and at the next hourly collection (minute 7) for GitHub and domain alerts.
+- **Slack is an optional second sink** beside ntfy: `bunx wrangler secret put SLACK_WEBHOOK_URL` with an incoming-webhook URL. It must be `https://hooks.slack.com/services/...`; anything else is ignored. Slack gets exactly what ntfy gets, with the same rule that private repos, domains and services are never named.
+
 ## Heartbeats
 
 For systems with nothing public to probe, such as the flock runner cluster: the system pushes a signed heartbeat every 5 minutes and voidlight alerts when the pushes stop. This is a dead-man's switch, so it works even when the system is down entirely and cannot report anything itself.
@@ -111,7 +128,7 @@ Production, once:
 
 1. `bunx wrangler login`, then `bun run deploy`. KV and D1 are provisioned on that first deploy.
 2. `bun run db:migrate:prod`.
-3. `bunx wrangler secret put GITHUB_TOKEN`, optionally `HEARTBEAT_INGEST_SECRET` and `PRIVATE_HEARTBEATS` (see [Heartbeats](#heartbeats)), `NTFY_URL` and `NTFY_TOKEN` (see [Alerts](#alerts-ntfy)), `PRIVATE_DOMAINS` (JSON array of domain names), `SPEND_INGEST_SECRET` (same value as rookery's `voidlight-ingest` keychain entry), and `bunx wrangler secret put PRIVATE_REPOS` with JSON like `[{"repo":"owner/name","workflow":"ci.yml"}]`.
+3. `bunx wrangler secret put GITHUB_TOKEN`, optionally `ATTENTION_WINDOW` and `SLACK_WEBHOOK_URL` (see [Routing](#routing-severity-and-attention-windows)), `HEARTBEAT_INGEST_SECRET` and `PRIVATE_HEARTBEATS` (see [Heartbeats](#heartbeats)), `NTFY_URL` and `NTFY_TOKEN` (see [Alerts](#alerts-ntfy)), `PRIVATE_DOMAINS` (JSON array of domain names), `SPEND_INGEST_SECRET` (same value as rookery's `voidlight-ingest` keychain entry), and `bunx wrangler secret put PRIVATE_REPOS` with JSON like `[{"repo":"owner/name","workflow":"ci.yml"}]`.
 4. Observability: create the `grafana-traces` and `grafana-logs` destinations in Cloudflare (Observability → Destinations) before the first deploy; `wrangler.jsonc` exports traces and logs there over OTLP. Set `persist: false` once data shows in Grafana.
 5. GitHub: secret `CLOUDFLARE_API_TOKEN`, variable `CLOUDFLARE_ACCOUNT_ID`, environment `prod`. After that, CI deploys `main` and applies migrations first.
 

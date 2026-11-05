@@ -73,6 +73,10 @@
         // alerts; private ones go in the PRIVATE_HEARTBEATS secret (same
         // shape) and are only counted. staleAfterMinutes defaults to 15.
         "HEARTBEATS": [],
+        // Attention window (src/routing.ts). Unset: alerts are never held.
+        // Set it as a var or secret, one object or an array, e.g.
+        //   {"timezone":"America/Chicago","start":"08:00","end":"22:00"}
+        // Pages (down, dark) ignore it; notify and digest alerts wait for it.
         // Registration expiry, named in /status.json (RDAP, checked daily).
         // Parked or otherwise unlisted domains go in the PRIVATE_DOMAINS
         // secret (JSON array) and are only counted.
