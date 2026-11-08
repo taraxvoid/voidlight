@@ -1,0 +1,7 @@
+# Written by voidflow v1.0.0-next.3: https://www.npmjs.com/package/@taraxvoid/voidflow
+# Set up a repo the same way: npx @taraxvoid/voidflow init --kind tool
+remotes:
+  - git_url: https://github.com/taraxvoid/voidflow
+    ref: v1.0.0-next.3 # a tag, not a SHA
+    configs:
+      - lefthook/base.yml
