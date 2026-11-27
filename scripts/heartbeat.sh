@@ -7,8 +7,10 @@ set -eu
 : "${HEARTBEAT_INGEST_SECRET:?set HEARTBEAT_INGEST_SECRET}"
 # The source goes into a JSON string unescaped, so allow only what voidlight
 # accepts as a source name (lowercase letters, digits, hyphens; 30 at most).
+# The letters are spelled out: a range like a-z follows the locale's collation,
+# and under en_US.UTF-8 on macOS it matches uppercase letters too.
 case "$2" in
-'' | *[!a-z0-9-]*) echo "invalid source name" >&2; exit 2 ;;
+'' | *[!abcdefghijklmnopqrstuvwxyz0123456789-]*) echo "invalid source name" >&2; exit 2 ;;
 esac
 [ "${#2}" -le 30 ] || { echo "invalid source name" >&2; exit 2; }
 body="{\"version\":1,\"source\":\"$2\"}"
