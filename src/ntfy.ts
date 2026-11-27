@@ -28,30 +28,40 @@ export const request = (url: string, token: string | undefined, a: Alert) =>
         },
     })
 
-/** Sends each alert; a failed send is logged and never fails the cron. */
+/**
+ * Sends each alert and returns the ones ntfy didn't accept, in order, so the
+ * caller can retry them. A failed send is logged and never fails the cron.
+ * Disabled (no or invalid NTFY_URL) returns nothing to retry.
+ */
 export const send = async (
     env: { NTFY_URL?: string; NTFY_TOKEN?: string },
     alerts: Alert[],
     fetcher: typeof fetch = fetch,
-) => {
-    if (alerts.length === 0) return
+): Promise<Alert[]> => {
+    if (alerts.length === 0) return []
     let url: string | null
     try {
         url = ntfyUrl(env.NTFY_URL)
     } catch (error) {
         console.error('ntfy disabled', error)
-        return
+        return []
     }
-    if (!url) return
+    if (!url) return []
+    const failed: Alert[] = []
     for (const a of alerts) {
         try {
             const res = await fetcher(request(url, env.NTFY_TOKEN, a), {
                 signal: AbortSignal.timeout(10_000),
             })
             await res.body?.cancel()
-            if (!res.ok) console.error('ntfy send failed', res.status)
+            if (!res.ok) {
+                console.error('ntfy send failed', res.status)
+                failed.push(a)
+            }
         } catch (error) {
             console.error('ntfy send failed', error)
+            failed.push(a)
         }
     }
+    return failed
 }

@@ -67,7 +67,7 @@ Push notifications go to an [ntfy](https://ntfy.sh) topic, only on a change of s
 
 | `<system> stopped checking in` / `is checking in again` | A configured heartbeat source is silent for its window (default 15 minutes); recovery on the next beat | urgent / default |
 
-State lives in KV (`alerts:uptime`, `alerts:delivery`, `alerts:heartbeat`), one key per cron so they never overwrite each other. Private repositories and domains are alerted as "A private repo" / "A private domain", never by name: the ntfy server sees every message. Enable with `bunx wrangler secret put NTFY_URL` (e.g. `https://ntfy.sh/<unguessable-topic>`; anyone who knows a public ntfy.sh topic can read it) and, for a reserved topic, `NTFY_TOKEN`. Without `NTFY_URL` nothing is sent, but state still advances, so turning it on later doesn't replay old changes.
+State lives in KV (`alerts:uptime`, `alerts:delivery`, `alerts:heartbeat`), one key per cron so they never overwrite each other. Private repositories and domains are alerted as "A private repo" / "A private domain", never by name: the ntfy server sees every message. Enable with `bunx wrangler secret put NTFY_URL` (e.g. `https://ntfy.sh/<unguessable-topic>`; anyone who knows a public ntfy.sh topic can read it) and, for a reserved topic, `NTFY_TOKEN`. Without `NTFY_URL` nothing is sent, but state still advances, so turning it on later doesn't replay old changes. An alert ntfy doesn't accept (an error status, a timeout, ntfy unreachable) is kept in that cron's held-queue key (up to the 20 newest) and sent first on the cron's next tick, so a "back up" never arrives without its "down". Slack is a best-effort second sink and is not retried.
 
 ## Routing: severity and attention windows
 
