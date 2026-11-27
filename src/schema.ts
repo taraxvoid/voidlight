@@ -121,6 +121,8 @@ export interface StatusSnapshot {
     delivery: DeliveryMetrics
     supplyChain: SupplyChainMetrics
     uptime: UptimeTarget[]
+    /** Set when served: `generatedAt` is over 3 hours old. */
+    stale?: boolean
     /** Fleet adoption of the latest voidflow release. */
     voidflow?: VoidflowAdoption
     /** Registration expiry from RDAP, refreshed daily. */

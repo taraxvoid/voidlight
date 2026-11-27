@@ -8,6 +8,7 @@ import {
     deliveryAlerts,
     emptyDelivery,
     emptyUptime,
+    staleAlerts,
     UPTIME_STATE,
     type UptimeState,
     uptimeAlerts,
@@ -55,6 +56,15 @@ const json = (body: unknown, status = 200) =>
 
 const latest = (env: Env) => env.STATUS.get<StatusSnapshot>(LATEST, 'json')
 
+/** Two missed hourly collections plus slack. */
+export const STALE_AFTER = 3 * 3_600_000
+
+/** Is a snapshot generated at `generatedAt` stale? An invalid date is. */
+export const isStale = (generatedAt: string, now: number): boolean => {
+    const at = Date.parse(generatedAt)
+    return Number.isNaN(at) || now - at > STALE_AFTER
+}
+
 /**
  * The snapshot as served: `status:latest` has one writer (the hourly cron),
  * and the sections other jobs own are merged in here instead. Without the
@@ -69,6 +79,7 @@ export const served = (
     ...snapshot,
     ...(uptime ? { uptime } : {}),
     spend: spend ? view(spend, now) : null,
+    stale: isStale(snapshot.generatedAt, now),
 })
 
 const servedSnapshot = async (env: Env, now: number) => {
@@ -225,8 +236,9 @@ export const refreshUptime = async (env: Env, now: number) => {
     const config = loadConfig(env)
     const probes = await recordProbes(env.DB, config.targets, now)
 
-    const { alerts, state: next } = uptimeAlerts(
-        await state<UptimeState>(env, UPTIME_STATE, emptyUptime),
+    const prev = await state<UptimeState>(env, UPTIME_STATE, emptyUptime)
+    const up = uptimeAlerts(
+        prev,
         config.targets.map((t, i) => ({
             name: t.name,
             url: t.url,
@@ -234,7 +246,15 @@ export const refreshUptime = async (env: Env, now: number) => {
             status: probes[i]?.status ?? null,
         })),
     )
-    await env.STATUS.put(UPTIME_STATE, JSON.stringify(next))
+    // Read status:latest for its age only; this cron never writes it (#8).
+    // No snapshot yet is not stale: there is nothing to grey out.
+    const snapshot = await latest(env)
+    const stale = staleAlerts(
+        { ...up.state, stale: prev.stale },
+        snapshot ? isStale(snapshot.generatedAt, now) : false,
+    )
+    await env.STATUS.put(UPTIME_STATE, JSON.stringify(stale.state))
+    const alerts = [...up.alerts, ...stale.alerts]
 
     // Heartbeats are checked on the same 5-minute tick, with their own state
     // key so the two never overwrite each other.

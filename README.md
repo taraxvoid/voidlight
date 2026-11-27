@@ -64,8 +64,10 @@ Push notifications go to an [ntfy](https://ntfy.sh) topic, only on a change of s
 | `<site> is down` / `is back up` | 2 failed probes in a row (10 minutes); recovery on the next good probe | urgent / default |
 | `<repo>: default branch is red` / `back to green` | The hourly collection sees the pipeline go red or recover | high / default |
 | `<domain> expires in N days` | Crossing 30, 14, 7 and 1 days left, once each per registration period | default, high at 7, urgent at 1 |
-
 | `<system> stopped checking in` / `is checking in again` | A configured heartbeat source is silent for its window (default 15 minutes); recovery on the next beat | urgent / default |
+| `voidlight data is stale` / `is fresh again` | The 5-minute cron finds the hourly snapshot over 3 hours old (two missed collections plus slack); recovery when a collection succeeds | high / default |
+
+`/status.json` carries `stale: true` while that lasts, and every badge keeps its message but turns grey, so a README or portfolio badge never implies the numbers are current.
 
 State lives in KV (`alerts:uptime`, `alerts:delivery`, `alerts:heartbeat`), one key per cron so they never overwrite each other. Private repositories and domains are alerted as "A private repo" / "A private domain", never by name: the ntfy server sees every message. Enable with `bunx wrangler secret put NTFY_URL` (e.g. `https://ntfy.sh/<unguessable-topic>`; anyone who knows a public ntfy.sh topic can read it) and, for a reserved topic, `NTFY_TOKEN`. Without `NTFY_URL` nothing is sent, but state still advances, so turning it on later doesn't replay old changes. An alert ntfy doesn't accept (an error status, a timeout, ntfy unreachable) is kept in that cron's held-queue key (up to the 20 newest) and sent first on the cron's next tick, so a "back up" never arrives without its "down". Slack is a best-effort second sink and is not retried.
 

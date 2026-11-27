@@ -291,7 +291,11 @@ describe('POST /ingest/heartbeat', () => {
             { STATUS: kv } as Env,
             NOW,
         )
-        expect(await res.json<unknown>()).toEqual({ version: 1, spend: null })
+        expect(await res.json<unknown>()).toEqual({
+            version: 1,
+            spend: null,
+            stale: true, // no generatedAt: an invalid date counts as stale
+        })
     })
     test('GET is not allowed on the ingest path', async () => {
         const { kv } = memoryKv()
