@@ -1,13 +1,16 @@
 import { describe, expect, test } from 'bun:test'
-import { handle, LATEST, UPTIME_CRON } from '../src/app'
+import { handle, LATEST, served, UPTIME, UPTIME_CRON } from '../src/app'
 import type { Env } from '../src/config'
+import type { StatusSnapshot } from '../src/schema'
 
-const kv = (value: unknown) =>
+const kv = (values: Record<string, unknown>) =>
     ({
-        get: async (key: string) => (key === LATEST ? value : null),
+        get: async (key: string) => values[key] ?? null,
     }) as unknown as KVNamespace
 
-const env = (value: unknown) => ({ STATUS: kv(value) }) as Env
+/** A bare value is the hourly snapshot; a record sets KV keys directly. */
+const env = (value: unknown, extra: Record<string, unknown> = {}) =>
+    ({ STATUS: kv({ [LATEST]: value, ...extra }) }) as Env
 const get = (path: string, e: Env, method = 'GET') =>
     handle(new Request(`https://status.test${path}`, { method }), e)
 
@@ -26,6 +29,37 @@ describe('handler', () => {
         expect((await get('/badge/nope', env(null))).status).toBe(404)
         const res = await get('/badge/uptime', env(null))
         expect((await res.json<{ message: string }>()).message).toBe('pending')
+    })
+    test('served uptime comes from its own key', async () => {
+        const e = env({ version: 1, uptime: [] }, { [UPTIME]: [{ name: 'a' }] })
+        const body = await (await get('/status.json', e)).json<{
+            uptime: unknown[]
+        }>()
+        expect(body.uptime).toEqual([{ name: 'a' }])
+    })
+    test('badges read the merged snapshot', async () => {
+        const e = env(
+            { version: 1, uptime: [] },
+            { [UPTIME]: [{ name: 'a', uptime30d: 1 }] },
+        )
+        const res = await get('/badge/uptime', e)
+        expect((await res.json<{ message: string }>()).message).toBe('100.00%')
+    })
+    test('served() keeps the snapshot uptime until the key exists', () => {
+        const snap = {
+            version: 1,
+            uptime: [{ name: 'x' }],
+        } as unknown as StatusSnapshot
+        expect(served(snap, null, null, 0).uptime).toBe(snap.uptime)
+    })
+    test('the uptime cron never writes status:latest', async () => {
+        // Overlapping crons: an uptime tick during a long hourly run must leave
+        // the new snapshot alone, so the uptime job may not touch LATEST at all.
+        const source = await Bun.file('src/app.ts').text()
+        const start = source.indexOf('export const refreshUptime')
+        const end = source.indexOf('export const refreshAll')
+        expect(start).toBeGreaterThan(-1)
+        expect(source.slice(start, end)).not.toContain('LATEST')
     })
     test('uptime cron constant matches wrangler.jsonc', async () => {
         const text = await Bun.file('wrangler.jsonc').text()
