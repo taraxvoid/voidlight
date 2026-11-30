@@ -3,6 +3,7 @@ import {
     deliveryAlerts,
     emptyDelivery,
     emptyUptime,
+    staleAlerts,
     type UptimeState,
     uptimeAlerts,
 } from '../src/alerts'
@@ -178,5 +179,28 @@ describe('ntfy', () => {
         }) as unknown as typeof fetch
         expect(await send({}, [alert], fetcher)).toEqual([])
         expect(called).toBe(false)
+    })
+})
+
+describe('staleAlerts', () => {
+    test('alerts on the transitions only', () => {
+        let state: UptimeState = emptyUptime()
+        const titles: string[] = []
+        for (const stale of [false, true, true, false, false]) {
+            const r = staleAlerts(state, stale)
+            titles.push(...r.alerts.map((a) => a.title))
+            state = r.state
+        }
+        expect(titles).toEqual([
+            'voidlight data is stale',
+            'voidlight data is fresh again',
+        ])
+    })
+    test('a first run that is fresh alerts nothing', () => {
+        expect(staleAlerts(emptyUptime(), false).alerts).toEqual([])
+    })
+    test('fresh again is notify, so it is not buried in a digest', () => {
+        const r = staleAlerts({ ...emptyUptime(), stale: true }, false)
+        expect(r.alerts[0]?.severity).toBe('notify')
     })
 })

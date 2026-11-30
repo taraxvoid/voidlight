@@ -38,6 +38,15 @@ describe('badges', () => {
     test('pinned rate', () => {
         expect(badge('sha-pinned', snapshot())?.message).toBe('90%')
     })
+    test('a stale snapshot greys every badge but keeps its message', () => {
+        const b = badge('sha-pinned', snapshot({ stale: true }))
+        expect(b?.color).toBe('lightgrey')
+        expect(b?.message).toBe('90%')
+        for (const name of badgeNames)
+            expect(badge(name, snapshot({ stale: true }))?.color).toBe(
+                'lightgrey',
+            )
+    })
 })
 
 describe('formatDuration', () => {

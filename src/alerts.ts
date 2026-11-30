@@ -51,6 +51,8 @@ export const incidentKey = (kind: string, name: string, isPublic: boolean) => {
 export interface UptimeState {
     failures: Record<string, number>
     down: Record<string, boolean>
+    /** Whether the hourly snapshot was stale at the last check (staleAlerts). */
+    stale?: boolean
 }
 
 export interface DeliveryState {
@@ -101,6 +103,46 @@ export const uptimeAlerts = (
         }
     }
     return { alerts, state }
+}
+
+/**
+ * The hourly snapshot going stale or fresh again, alerted on the transition
+ * only. No prior state counts as fresh, so a first run alerts nothing.
+ */
+export const staleAlerts = (
+    prev: UptimeState,
+    stale: boolean,
+): { alerts: Alert[]; state: UptimeState } => {
+    const was = prev.stale === true
+    const state = { ...prev, stale }
+    if (stale && !was)
+        return {
+            state,
+            alerts: [
+                {
+                    title: 'voidlight data is stale',
+                    body: 'No successful hourly collection for over 3 hours; /status.json and badges are greyed out.',
+                    priority: 'high',
+                    tags: ['hourglass'],
+                    incident: { key: 'stale', opens: true },
+                },
+            ],
+        }
+    if (!stale && was)
+        return {
+            state,
+            alerts: [
+                {
+                    title: 'voidlight data is fresh again',
+                    body: 'The hourly collection succeeded; /status.json and badges are current.',
+                    priority: 'default',
+                    tags: ['white_check_mark'],
+                    severity: 'notify',
+                    incident: { key: 'stale', opens: false },
+                },
+            ],
+        }
+    return { state, alerts: [] }
 }
 
 export interface RepoSignal {

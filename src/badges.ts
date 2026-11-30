@@ -104,5 +104,9 @@ export const badgeNames = Object.keys(BADGES)
 
 export const badge = (name: string, s: StatusSnapshot): Badge | null => {
     const make = Object.hasOwn(BADGES, name) ? BADGES[name] : undefined
-    return make ? { schemaVersion: 1, ...make(s) } : null
+    if (!make) return null
+    const b = make(s)
+    // Stale data keeps its message but loses its colour, so a badge in a
+    // README never implies the numbers are current.
+    return { schemaVersion: 1, ...b, ...(s.stale ? { color: GREY } : {}) }
 }

@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import { handle, LATEST, served, UPTIME, UPTIME_CRON } from '../src/app'
+import {
+    handle,
+    isStale,
+    LATEST,
+    STALE_AFTER,
+    served,
+    UPTIME,
+    UPTIME_CRON,
+} from '../src/app'
 import type { Env } from '../src/config'
 import type { StatusSnapshot, UptimeTarget } from '../src/schema'
 
@@ -22,7 +30,11 @@ describe('handler', () => {
         const res = await get('/status.json', env({ version: 1 }))
         expect(res.status).toBe(200)
         expect(res.headers.get('cache-control')).toContain('max-age')
-        expect(await res.json<unknown>()).toEqual({ version: 1, spend: null })
+        expect(await res.json<unknown>()).toEqual({
+            version: 1,
+            spend: null,
+            stale: true, // no generatedAt: an invalid date counts as stale
+        })
         expect((await get('/status.json', env({}), 'POST')).status).toBe(405)
     })
     test('unknown badge is 404, pending before data', async () => {
@@ -85,6 +97,21 @@ describe('handler', () => {
         const end = source.indexOf('export const refreshAll')
         expect(start).toBeGreaterThan(-1)
         expect(source.slice(start, end)).not.toContain('LATEST')
+    })
+    test('stale exactly at the boundary: 3h is fresh, 3h + 1ms is stale', () => {
+        const t = Date.parse('2026-11-26T00:00:00Z')
+        const at = new Date(t).toISOString()
+        expect(isStale(at, t + STALE_AFTER)).toBe(false)
+        expect(isStale(at, t + STALE_AFTER + 1)).toBe(true)
+        expect(isStale('nope', t)).toBe(true)
+    })
+    test('/status.json flags an old snapshot as stale', async () => {
+        const old = { version: 1, generatedAt: '2020-01-01T00:00:00Z' }
+        const fresh = { version: 1, generatedAt: new Date().toISOString() }
+        const body = async (s: unknown) =>
+            (await get('/status.json', env(s))).json<{ stale: boolean }>()
+        expect((await body(old)).stale).toBe(true)
+        expect((await body(fresh)).stale).toBe(false)
     })
     test('uptime cron constant matches wrangler.jsonc', async () => {
         const text = await Bun.file('wrangler.jsonc').text()
