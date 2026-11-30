@@ -53,11 +53,13 @@ export const send = async (
             const res = await fetcher(request(url, env.NTFY_TOKEN, a), {
                 signal: AbortSignal.timeout(10_000),
             })
-            await res.body?.cancel()
+            // The status decides; a cleanup error can't turn an accepted
+            // alert into a retry (and a duplicate push).
             if (!res.ok) {
                 console.error('ntfy send failed', res.status)
                 failed.push(a)
             }
+            await res.body?.cancel().catch(() => {})
         } catch (error) {
             console.error('ntfy send failed', error)
             failed.push(a)

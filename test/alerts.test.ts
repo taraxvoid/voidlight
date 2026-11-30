@@ -161,6 +161,16 @@ describe('ntfy', () => {
         const ok = (async () => new Response(null)) as unknown as typeof fetch
         expect(await send(url, [a('one')], ok)).toEqual([])
     })
+    test('a 2xx is never retried even if body cleanup fails', async () => {
+        const res = {
+            ok: true,
+            status: 200,
+            body: { cancel: () => Promise.reject(new Error('cancel failed')) },
+        }
+        const fetcher = (async () => res) as unknown as typeof fetch
+        const url = { NTFY_URL: 'https://ntfy.sh/t' }
+        expect(await send(url, [alert], fetcher)).toEqual([])
+    })
     test('send returns nothing to retry when ntfy is disabled', async () => {
         let called = false
         const fetcher = (async () => {

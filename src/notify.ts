@@ -34,8 +34,31 @@ interface NotifyState extends HeldState {
     pending?: Alert[]
 }
 
-export const keepPending = (failed: Alert[]): Alert[] =>
-    failed.slice(-MAX_PENDING)
+/**
+ * The newest MAX_PENDING failures, minus any recovery whose problem alert
+ * fell off the front: a lost incident drops whole, so a "back up" never
+ * arrives without its "down".
+ */
+export const keepPending = (failed: Alert[]): Alert[] => {
+    const cut = Math.max(0, failed.length - MAX_PENDING)
+    const dropped = new Set(
+        failed
+            .slice(0, cut)
+            .filter((a) => a.incident?.opens)
+            .map((a) => a.incident?.key),
+    )
+    const open = new Set<string>()
+    return failed.slice(cut).filter((a) => {
+        const i = a.incident
+        if (!i) return true
+        if (i.opens) {
+            open.add(i.key)
+            return true
+        }
+        // Its problem alert is still queued, or was delivered before: keep.
+        return open.has(i.key) || !dropped.has(i.key)
+    })
+}
 
 /**
  * `scope` names the cron calling, and so which held queue it owns: each cron

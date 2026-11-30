@@ -8,7 +8,7 @@
  * request: an unknown source is rejected, so a caller can't create state.
  * The receive time is voidlight's own clock; the sender's body carries no time.
  */
-import type { Alert } from './alerts'
+import { type Alert, incidentKey } from './alerts'
 import type { HeartbeatsSection } from './schema'
 
 export interface HeartbeatConfig {
@@ -117,6 +117,10 @@ export const heartbeatAlerts = (
                 body: `No heartbeat for over ${s.staleAfterMinutes} minutes${s.public ? ` from ${s.name}` : ''}.`,
                 priority: 'urgent',
                 tags: ['rotating_light'],
+                incident: {
+                    key: incidentKey('heartbeat', s.name, s.public),
+                    opens: true,
+                },
             })
         } else if (wasDown && !isDown) {
             alerts.push({
@@ -125,6 +129,10 @@ export const heartbeatAlerts = (
                 priority: 'default',
                 tags: ['white_check_mark'],
                 severity: 'notify',
+                incident: {
+                    key: incidentKey('heartbeat', s.name, s.public),
+                    opens: false,
+                },
             })
         }
     }
