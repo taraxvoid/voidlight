@@ -124,6 +124,7 @@ export const staleAlerts = (
                     body: 'No successful hourly collection for over 3 hours; /status.json and badges are greyed out.',
                     priority: 'high',
                     tags: ['hourglass'],
+                    incident: { key: 'stale', opens: true },
                 },
             ],
         }
@@ -137,6 +138,7 @@ export const staleAlerts = (
                     priority: 'default',
                     tags: ['white_check_mark'],
                     severity: 'notify',
+                    incident: { key: 'stale', opens: false },
                 },
             ],
         }
