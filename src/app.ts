@@ -56,6 +56,15 @@ const json = (body: unknown, status = 200) =>
 
 const latest = (env: Env) => env.STATUS.get<StatusSnapshot>(LATEST, 'json')
 
+/** Two missed hourly collections plus slack. */
+export const STALE_AFTER = 3 * 3_600_000
+
+/** Is a snapshot generated at `generatedAt` stale? An invalid date is. */
+export const isStale = (generatedAt: string, now: number): boolean => {
+    const at = Date.parse(generatedAt)
+    return Number.isNaN(at) || now - at > STALE_AFTER
+}
+
 /** Latest probe time in an uptime section (ISO strings sort by time). */
 const newest = (targets: UptimeTarget[]) =>
     targets.reduce((max, t) => {
