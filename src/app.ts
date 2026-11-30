@@ -28,7 +28,7 @@ import {
     parseHeartbeat,
 } from './heartbeat'
 import { dispatch } from './notify'
-import type { StatusSnapshot } from './schema'
+import type { StatusSnapshot, UptimeTarget } from './schema'
 import {
     MAX_BODY,
     parseSpend,
@@ -40,6 +40,8 @@ import {
 import { recordProbes, uptimeSummary } from './uptime'
 
 export const LATEST = 'status:latest'
+/** The uptime section, written only by the 5-minute cron (see `served`). */
+export const UPTIME = 'status:uptime'
 export const UPTIME_CRON = '*/5 * * * *'
 
 const HEADERS = {
@@ -52,6 +54,51 @@ const json = (body: unknown, status = 200) =>
     Response.json(body, { status, headers: HEADERS })
 
 const latest = (env: Env) => env.STATUS.get<StatusSnapshot>(LATEST, 'json')
+
+/** Latest probe time in an uptime section (ISO strings sort by time). */
+const newest = (targets: UptimeTarget[]) =>
+    targets.reduce((max, t) => {
+        const at = t.checkedAt ?? ''
+        return at > max ? at : max
+    }, '')
+
+/**
+ * Whether the uptime key may replace the hourly snapshot's section: it must
+ * cover every target the snapshot has (a newly added target shows up in the
+ * hourly run before the next uptime tick) and be at least as fresh (a
+ * stalled uptime cron can't pin old probe state).
+ */
+const keyWins = (key: UptimeTarget[], hourly: UptimeTarget[]) => {
+    const names = new Set(key.map((t) => t.name))
+    return (
+        hourly.every((t) => names.has(t.name)) && newest(key) >= newest(hourly)
+    )
+}
+
+/**
+ * The snapshot as served: `status:latest` has one writer (the hourly cron),
+ * and the sections other jobs own are merged in here instead. The uptime key
+ * wins when `keyWins`; otherwise, or without the key, the snapshot's stands.
+ */
+export const served = (
+    snapshot: StatusSnapshot,
+    uptime: UptimeTarget[] | null,
+    spend: SpendSection | null,
+    now: number,
+): StatusSnapshot => ({
+    ...snapshot,
+    ...(uptime && keyWins(uptime, snapshot.uptime ?? []) ? { uptime } : {}),
+    spend: spend ? view(spend, now) : null,
+})
+
+const servedSnapshot = async (env: Env, now: number) => {
+    const [snapshot, uptime, spend] = await Promise.all([
+        latest(env),
+        env.STATUS.get<UptimeTarget[]>(UPTIME, 'json'),
+        env.STATUS.get<SpendSection>(SPEND_KEY, 'json'),
+    ])
+    return snapshot ? served(snapshot, uptime, spend, now) : null
+}
 
 /**
  * POST /ingest/spend: the only write endpoint. Disabled (404) unless
@@ -159,15 +206,13 @@ export const handle = async (request: Request, env: Env, now = Date.now()) => {
 
     if (pathname === '/status.json') {
         const sources = loadConfig(env).heartbeats
-        const [snapshot, spend, signals] = await Promise.all([
-            latest(env),
-            env.STATUS.get<SpendSection>(SPEND_KEY, 'json'),
+        const [snapshot, signals] = await Promise.all([
+            servedSnapshot(env, now),
             heartbeatSignals(env, sources),
         ])
         return snapshot
             ? json({
                   ...snapshot,
-                  spend: spend ? view(spend, now) : null,
                   ...(signals.length > 0
                       ? { heartbeats: heartbeatsSection(signals, now) }
                       : {}),
@@ -177,7 +222,7 @@ export const handle = async (request: Request, env: Env, now = Date.now()) => {
 
     const match = /^\/badge\/([a-z0-9-]+)$/.exec(pathname)
     if (match?.[1] && badgeNames.includes(match[1])) {
-        const snapshot = await latest(env)
+        const snapshot = await servedSnapshot(env, now)
         if (!snapshot) {
             return json({
                 schemaVersion: 1,
@@ -221,10 +266,13 @@ export const refreshUptime = async (env: Env, now: number) => {
     await env.STATUS.put(HEARTBEAT_STATE, JSON.stringify(beats.state))
     await dispatch(env, [...alerts, ...beats.alerts], now, 'uptime')
 
-    const snapshot = await latest(env)
-    if (!snapshot) return
-    snapshot.uptime = await uptimeSummary(env.DB, config.targets, now)
-    await env.STATUS.put(LATEST, JSON.stringify(snapshot))
+    // Its own key, never status:latest: the hourly collection can still be
+    // running at this tick, and a read-modify-write here would put the
+    // previous hour's snapshot back over the new one.
+    await env.STATUS.put(
+        UPTIME,
+        JSON.stringify(await uptimeSummary(env.DB, config.targets, now)),
+    )
 }
 
 export const refreshAll = async (env: Env, now: number) => {

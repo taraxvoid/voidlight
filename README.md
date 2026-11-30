@@ -109,7 +109,7 @@ Sender: [`scripts/heartbeat.sh <url> <source>`](scripts/heartbeat.sh) with `HEAR
 ## How it runs
 
 - Cron `7 * * * *`: collect from GitHub, write the snapshot to KV (`status:latest`) and today's rollup to D1 (`daily`).
-- Cron `*/5 * * * *`: probe every target, store the result in D1 (`uptime_checks`, kept 35 days), refresh the snapshot's uptime section.
+- Cron `*/5 * * * *`: probe every target, store the result in D1 (`uptime_checks`, kept 35 days), and store the uptime section in KV (`status:uptime`), merged into `/status.json` and the badges when served. Only the hourly cron writes `status:latest`, so a long collection can't be overwritten by an uptime tick.
 - Domains: on the hourly cron, at most once per 20 hours, one RDAP lookup per domain.
 - Lead time needs one API call per deployed commit; results are cached in D1 (`pr_opened`), at most 60 new lookups per hour.
 
