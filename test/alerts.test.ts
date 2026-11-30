@@ -139,4 +139,44 @@ describe('ntfy', () => {
         }) as unknown as typeof fetch
         await send({ NTFY_URL: 'https://ntfy.sh/t' }, [alert], broken)
     })
+    test('send returns the alerts ntfy did not accept, in order', async () => {
+        const a = (title: string) => ({ ...alert, title })
+        let n = 0
+        const flaky = (async () => {
+            n += 1
+            return new Response(null, { status: n === 2 ? 500 : 200 })
+        }) as unknown as typeof fetch
+        const url = { NTFY_URL: 'https://ntfy.sh/t' }
+        expect(
+            await send(url, [a('one'), a('two'), a('three')], flaky),
+        ).toEqual([a('two')])
+        const broken = (async () => {
+            throw new Error('offline')
+        }) as unknown as typeof fetch
+        expect(await send(url, [a('one'), a('two')], broken)).toEqual([
+            a('one'),
+            a('two'),
+        ])
+        const ok = (async () => new Response(null)) as unknown as typeof fetch
+        expect(await send(url, [a('one')], ok)).toEqual([])
+    })
+    test('a 2xx is never retried even if body cleanup fails', async () => {
+        const res = {
+            ok: true,
+            status: 200,
+            body: { cancel: () => Promise.reject(new Error('cancel failed')) },
+        }
+        const fetcher = (async () => res) as unknown as typeof fetch
+        const url = { NTFY_URL: 'https://ntfy.sh/t' }
+        expect(await send(url, [alert], fetcher)).toEqual([])
+    })
+    test('send returns nothing to retry when ntfy is disabled', async () => {
+        let called = false
+        const fetcher = (async () => {
+            called = true
+            return new Response(null)
+        }) as unknown as typeof fetch
+        expect(await send({}, [alert], fetcher)).toEqual([])
+        expect(called).toBe(false)
+    })
 })

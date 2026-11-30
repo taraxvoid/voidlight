@@ -7,7 +7,7 @@ import {
     uptimeAlerts,
 } from '../src/alerts'
 import { emptyHeartbeat, heartbeatAlerts } from '../src/heartbeat'
-import { dispatch } from '../src/notify'
+import { dispatch, keepPending, MAX_PENDING } from '../src/notify'
 import {
     DIGEST_EVERY_MS,
     emptyHeld,
@@ -321,6 +321,70 @@ describe('dispatch', () => {
         )
         expect(calls.map((c) => c.title)).toEqual(['expires'])
         expect(store.size).toBe(0)
+    })
+    test('an alert ntfy refuses is kept and sent first on the next tick', async () => {
+        const { kv, store } = memoryKv()
+        const titles: (string | null)[] = []
+        let up = false
+        const fetcher = (async (r: Request) => {
+            titles.push(r.headers.get('title'))
+            return new Response(null, { status: up ? 200 : 503 })
+        }) as unknown as typeof fetch
+        const realError = console.error
+        console.error = () => {}
+        const env = { STATUS: kv, NTFY_URL: 'https://ntfy.test/topic' }
+        try {
+            await dispatch(env, [page('site down')], CLOSED, 'uptime', fetcher)
+            const held = JSON.parse(store.get(heldKey('uptime')) ?? '{}')
+            expect(held.pending.map((a: Alert) => a.title)).toEqual([
+                'site down',
+            ])
+            up = true
+            await dispatch(env, [page('site up')], CLOSED, 'uptime', fetcher)
+        } finally {
+            console.error = realError
+        }
+        // Down is retried before up, so "back up" never arrives without "down".
+        expect(titles).toEqual(['site down', 'site down', 'site up'])
+        expect(
+            JSON.parse(store.get(heldKey('uptime')) ?? '{}').pending,
+        ).toBeUndefined()
+    })
+    test('without NTFY_URL nothing is queued for retry', async () => {
+        const { kv, store } = memoryKv()
+        await dispatch({ STATUS: kv }, [page('site down')], CLOSED, 'uptime')
+        expect(store.size).toBe(0)
+    })
+    test('ntfy down for hours: the retry list keeps only the newest', () => {
+        const many = Array.from({ length: MAX_PENDING + 5 }, (_, i) =>
+            alert({ title: `a${i}` }),
+        )
+        const kept = keepPending(many)
+        expect(kept).toHaveLength(MAX_PENDING)
+        expect(kept[0]?.title).toBe('a5')
+        expect(kept.at(-1)?.title).toBe(`a${MAX_PENDING + 4}`)
+        expect(keepPending([])).toEqual([])
+    })
+    test('trimming never keeps a recovery without its problem alert', () => {
+        const down = alert({
+            title: 'x is down',
+            incident: { key: 'uptime:x', opens: true },
+        })
+        const up = alert({
+            title: 'x is back up',
+            incident: { key: 'uptime:x', opens: false },
+        })
+        const filler = Array.from({ length: MAX_PENDING - 1 }, (_, i) =>
+            alert({ title: `f${i}` }),
+        )
+        // down falls off the front, so its recovery goes with it.
+        const kept = keepPending([down, ...filler, up])
+        expect(kept.map((a) => a.title)).not.toContain('x is back up')
+        // A recovery whose down was delivered earlier is still sent.
+        expect(keepPending([up]).map((a) => a.title)).toEqual(['x is back up'])
+        // A new down kept in the tail keeps its own recovery.
+        const again = keepPending([down, ...filler.slice(1), down, up])
+        expect(again.at(-1)?.title).toBe('x is back up')
     })
 })
 
