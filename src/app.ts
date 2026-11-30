@@ -63,10 +63,22 @@ const newest = (targets: UptimeTarget[]) =>
     }, '')
 
 /**
+ * Whether the uptime key may replace the hourly snapshot's section: it must
+ * cover every target the snapshot has (a newly added target shows up in the
+ * hourly run before the next uptime tick) and be at least as fresh (a
+ * stalled uptime cron can't pin old probe state).
+ */
+const keyWins = (key: UptimeTarget[], hourly: UptimeTarget[]) => {
+    const names = new Set(key.map((t) => t.name))
+    return (
+        hourly.every((t) => names.has(t.name)) && newest(key) >= newest(hourly)
+    )
+}
+
+/**
  * The snapshot as served: `status:latest` has one writer (the hourly cron),
  * and the sections other jobs own are merged in here instead. The uptime key
- * wins unless the hourly snapshot carries newer probes, so a stalled uptime
- * cron can't pin old probe state; without the key, the snapshot's stands.
+ * wins when `keyWins`; otherwise, or without the key, the snapshot's stands.
  */
 export const served = (
     snapshot: StatusSnapshot,
@@ -75,9 +87,7 @@ export const served = (
     now: number,
 ): StatusSnapshot => ({
     ...snapshot,
-    ...(uptime && newest(uptime) >= newest(snapshot.uptime ?? [])
-        ? { uptime }
-        : {}),
+    ...(uptime && keyWins(uptime, snapshot.uptime ?? []) ? { uptime } : {}),
     spend: spend ? view(spend, now) : null,
 })
 

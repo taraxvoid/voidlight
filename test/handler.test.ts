@@ -63,6 +63,20 @@ describe('handler', () => {
         expect(served(snap, older, null, 0).uptime).toBe(snap.uptime)
         expect(served(snap, newer, null, 0).uptime).toBe(newer)
     })
+    test('served() keeps the snapshot uptime when the key lacks a target', () => {
+        const at = '2026-11-29T10:00:00Z'
+        const snap = {
+            version: 1,
+            uptime: [
+                { name: 'x', checkedAt: at },
+                { name: 'new', checkedAt: null },
+            ],
+        } as unknown as StatusSnapshot
+        const key = [
+            { name: 'x', checkedAt: '2026-11-29T10:05:00Z' },
+        ] as unknown as UptimeTarget[]
+        expect(served(snap, key, null, 0).uptime).toBe(snap.uptime)
+    })
     test('the uptime cron never writes status:latest', async () => {
         // Overlapping crons: an uptime tick during a long hourly run must leave
         // the new snapshot alone, so the uptime job may not touch LATEST at all.
