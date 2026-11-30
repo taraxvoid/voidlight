@@ -55,10 +55,18 @@ const json = (body: unknown, status = 200) =>
 
 const latest = (env: Env) => env.STATUS.get<StatusSnapshot>(LATEST, 'json')
 
+/** Latest probe time in an uptime section (ISO strings sort by time). */
+const newest = (targets: UptimeTarget[]) =>
+    targets.reduce((max, t) => {
+        const at = t.checkedAt ?? ''
+        return at > max ? at : max
+    }, '')
+
 /**
  * The snapshot as served: `status:latest` has one writer (the hourly cron),
- * and the sections other jobs own are merged in here instead. Without the
- * uptime key yet, the hourly snapshot's own uptime section stands.
+ * and the sections other jobs own are merged in here instead. The uptime key
+ * wins unless the hourly snapshot carries newer probes, so a stalled uptime
+ * cron can't pin old probe state; without the key, the snapshot's stands.
  */
 export const served = (
     snapshot: StatusSnapshot,
@@ -67,7 +75,9 @@ export const served = (
     now: number,
 ): StatusSnapshot => ({
     ...snapshot,
-    ...(uptime ? { uptime } : {}),
+    ...(uptime && newest(uptime) >= newest(snapshot.uptime ?? [])
+        ? { uptime }
+        : {}),
     spend: spend ? view(spend, now) : null,
 })
 

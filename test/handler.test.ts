@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { handle, LATEST, served, UPTIME, UPTIME_CRON } from '../src/app'
 import type { Env } from '../src/config'
-import type { StatusSnapshot } from '../src/schema'
+import type { StatusSnapshot, UptimeTarget } from '../src/schema'
 
 const kv = (values: Record<string, unknown>) =>
     ({
@@ -51,6 +51,17 @@ describe('handler', () => {
             uptime: [{ name: 'x' }],
         } as unknown as StatusSnapshot
         expect(served(snap, null, null, 0).uptime).toBe(snap.uptime)
+    })
+    test('served() prefers whichever uptime section has newer probes', () => {
+        const at = (checkedAt: string) => [{ name: 'x', checkedAt }]
+        const snap = {
+            version: 1,
+            uptime: at('2026-11-29T10:00:00Z'),
+        } as unknown as StatusSnapshot
+        const older = at('2026-11-29T09:00:00Z') as unknown as UptimeTarget[]
+        const newer = at('2026-11-29T10:05:00Z') as unknown as UptimeTarget[]
+        expect(served(snap, older, null, 0).uptime).toBe(snap.uptime)
+        expect(served(snap, newer, null, 0).uptime).toBe(newer)
     })
     test('the uptime cron never writes status:latest', async () => {
         // Overlapping crons: an uptime tick during a long hourly run must leave
