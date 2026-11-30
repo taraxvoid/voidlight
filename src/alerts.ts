@@ -27,6 +27,25 @@ export interface Alert {
     tags: string[]
     /** Overrides the severity derived from priority (urgent=page, high=notify, else digest). */
     severity?: Severity
+    /**
+     * Pairs a problem alert (`opens`) with its recovery, so trimming the retry
+     * list never keeps a recovery whose problem alert it dropped. Never sent.
+     */
+    incident?: { key: string; opens: boolean }
+}
+
+/**
+ * An incident key that never names a private repo or service, even in KV:
+ * public names stand, private ones become a short FNV-1a hash.
+ */
+export const incidentKey = (kind: string, name: string, isPublic: boolean) => {
+    if (isPublic) return `${kind}:${name}`
+    let h = 0x811c9dc5
+    for (let i = 0; i < name.length; i++) {
+        h ^= name.charCodeAt(i)
+        h = Math.imul(h, 0x01000193)
+    }
+    return `${kind}:#${(h >>> 0).toString(16)}`
 }
 
 export interface UptimeState {
@@ -68,6 +87,7 @@ export const uptimeAlerts = (
                 body: `${p.url} failed ${failures} probes in a row (${p.status === null ? 'no response' : `HTTP ${p.status}`}).`,
                 priority: 'urgent',
                 tags: ['rotating_light'],
+                incident: { key: `uptime:${p.name}`, opens: true },
             })
         } else if (wasDown && p.ok) {
             alerts.push({
@@ -76,6 +96,7 @@ export const uptimeAlerts = (
                 priority: 'default',
                 tags: ['white_check_mark'],
                 severity: 'notify',
+                incident: { key: `uptime:${p.name}`, opens: false },
             })
         }
     }
@@ -117,6 +138,10 @@ export const deliveryAlerts = (
                 body: `The pipeline failed on the default branch${r.public ? ` of ${r.key}` : ''}.`,
                 priority: 'high',
                 tags: ['x'],
+                incident: {
+                    key: incidentKey('ci', r.key, r.public),
+                    opens: true,
+                },
             })
         } else if (!r.red && was === true) {
             alerts.push({
@@ -125,6 +150,10 @@ export const deliveryAlerts = (
                 priority: 'default',
                 tags: ['white_check_mark'],
                 severity: 'notify',
+                incident: {
+                    key: incidentKey('ci', r.key, r.public),
+                    opens: false,
+                },
             })
         }
     }

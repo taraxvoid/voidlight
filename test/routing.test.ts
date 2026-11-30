@@ -365,6 +365,27 @@ describe('dispatch', () => {
         expect(kept.at(-1)?.title).toBe(`a${MAX_PENDING + 4}`)
         expect(keepPending([])).toEqual([])
     })
+    test('trimming never keeps a recovery without its problem alert', () => {
+        const down = alert({
+            title: 'x is down',
+            incident: { key: 'uptime:x', opens: true },
+        })
+        const up = alert({
+            title: 'x is back up',
+            incident: { key: 'uptime:x', opens: false },
+        })
+        const filler = Array.from({ length: MAX_PENDING - 1 }, (_, i) =>
+            alert({ title: `f${i}` }),
+        )
+        // down falls off the front, so its recovery goes with it.
+        const kept = keepPending([down, ...filler, up])
+        expect(kept.map((a) => a.title)).not.toContain('x is back up')
+        // A recovery whose down was delivered earlier is still sent.
+        expect(keepPending([up]).map((a) => a.title)).toEqual(['x is back up'])
+        // A new down kept in the tail keeps its own recovery.
+        const again = keepPending([down, ...filler.slice(1), down, up])
+        expect(again.at(-1)?.title).toBe('x is back up')
+    })
 })
 
 describe('slack', () => {
