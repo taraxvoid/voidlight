@@ -1,6 +1,6 @@
 [install]
 minimumReleaseAge = 259200 # 3 days
-minimumReleaseAgeExcludes = ["@types/bun", "bun-types", "@cloudflare/workers-types", "@taraxvoid/*"]
+minimumReleaseAgeExcludes = ["@types/bun", "bun-types", "@cloudflare/workers-types", "@taraxvoid/voidflow"]
 
 [test]
 root = "test"
