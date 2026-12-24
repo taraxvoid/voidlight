@@ -37,7 +37,7 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      - uses: taraxvoid/voidflow/actions/cloudflare-deploy@b43fc0d3fb8077fc5a25449dd9ebd716ee1eb604 # v0.11.1
+      - uses: taraxvoid/voidflow/actions/cloudflare-deploy@b281ad1c0490ccfb4b839eb9011047ab9d31fb28 # v1.18.0
         with:
           env: prod
           cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
