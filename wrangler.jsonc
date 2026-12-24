@@ -2,7 +2,7 @@
     "$schema": "node_modules/wrangler/config-schema.json",
     "name": "voidlight",
     "main": "src/index.ts",
-    "compatibility_date": "2026-09-01",
+    "compatibility_date": "2026-11-17",
     // OTLP export to Grafana Cloud (destinations created once in the Cloudflare
     // dashboard: Observability > Destinations). Create them before deploying this.
     // persist stays true until data shows up in Grafana; then set false so logs
