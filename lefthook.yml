@@ -2,6 +2,6 @@
 # Set up a repo the same way: npx @taraxvoid/voidflow init --kind tool
 remotes:
   - git_url: https://github.com/taraxvoid/voidflow
-    ref: v1.19.0
+    ref: v1.20.0
     configs:
       - lefthook/base.yml
