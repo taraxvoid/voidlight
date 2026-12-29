@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   validate:
-    uses: taraxvoid/voidflow/.github/workflows/tool-ci.yml@352c344ea79f45996dd5457e310c0259512e7a3b # v1.21.0
+    uses: taraxvoid/voidflow/.github/workflows/tool-ci.yml@ecf11fdabd09f3112d30c303cf073d1c2b9dbb31 # v1.22.0
 
   deploy:
     name: Deploy [prod]
@@ -37,7 +37,7 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      - uses: taraxvoid/voidflow/actions/cloudflare-deploy@352c344ea79f45996dd5457e310c0259512e7a3b # v1.21.0
+      - uses: taraxvoid/voidflow/actions/cloudflare-deploy@ecf11fdabd09f3112d30c303cf073d1c2b9dbb31 # v1.22.0
         with:
           env: prod
           cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
